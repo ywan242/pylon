@@ -16,6 +16,7 @@ const { IS_SOUND } = require('../ui/pages/sounds');
 const { limitsOf } = require('../ui/pages/limits');
 const SHAPE = require('./sound-shape');
 const { withCsp } = require('./ground');
+const NP = require('./note-page');
 // Handed in (main.js, give):
 //   agents-main: offMay agentMake
 //   ai-main: aiView aiKey AI_NAME aiPaused
@@ -159,7 +160,15 @@ function pinSeen(key) {
   if (!p) throw new Error('That isn’t pinned any more.');
   return kind === 'calendar' ? { kind: 'event', ws, store: THINGS.store('event', ws), item: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, name: p.name, mac: devices.name() } : thingSeen({ kind, ws, item: item.join('|'), title: p.name });
 }
+// in: a picture or file in a note that's seen there (note-files.js).
 function phoneSeen(id, a) {
+  const x = phoneThing(id, a);
+  if (!a.in) return x;
+  const f = x.kind === 'note' && NP.fileIn(x.store, x.item, a.in);
+  if (!f) throw new Error('That isn’t there any more.');
+  return { kind: 'file', file: f, name: NP.nameIn(x.store, x.item, a.in), root: x.store.dir };
+}
+function phoneThing(id, a) {
   if (a.pin) return pinSeen(a.pin);
   const t = phoneMay(id), card = ['answer', 'about'].includes(a.what), s = t && !card && phoneAt(t, a.at), gone = () => { throw new Error('That isn’t there any more.'); };
   if (!s && !card) gone();
@@ -192,6 +201,7 @@ async function phoneThere(t, a) {
   if (!k) throw new Error('That isn’t there any more.');
   const { x, c } = await theirsCopy(t, k);
   if (!c) throw new Error(THEIRS.line(x, x.from));
+  if (a.in) { const y = c.kind === 'note' && c.files.get(a.in); if (!y || !y.data) throw new Error(y ? `It opens only on ${x.from}’s Mac.` : 'That isn’t there any more.'); return { kind: 'data', name: y.name, src: y.data }; }
   const store = THEIRS.store(c), b = on && on.board && !a.turned && c.kind === 'design' ? store.boardOf('', on.board) : null;
   return { kind: c.kind, store, item: `${t.id}|${k}|${x.at}`, name: c.title, board: b ? b.id : '' };
 }

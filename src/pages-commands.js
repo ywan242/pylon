@@ -21,6 +21,7 @@ const { KINDS } = require('./vault');
 const SHUT = require('./shut');
 const crypto = require('crypto');
 const { VERSION } = require('./mcp');
+const NP = require('./note-page');
 // Handed in (main.js, give):
 //   agents-main: AGENTS
 //   ai-main: aiTry agentOptions agentStatus testAuthNow installed
@@ -149,6 +150,7 @@ function take(o) {
     setupAsks = setupAsks } = o);
 }
 
+const notesOf = (ws) => (workspaces.get(String(ws || '')) ? bundle(String(ws)).notes : notes);
 async function pageCommand(t, cmd, arg) {
   const a = arg || {};
   switch (cmd) {
@@ -770,9 +772,19 @@ async function pageCommand(t, cmd, arg) {
     }
     case 'notes-search': return notes.search(String(a || '')).map((n) => ({ rel: n.rel, hit: n.hit }));
     case 'notes-list': return { notes: notes.list().map((n) => Object.assign(n, { share: shareNow() ? shareNow().badge('notes', wsNow(), n.rel) : null })), dir: notes.dir, conn: notesConn() };
-    case 'note-get': { const rel = String(a || ''); try { return Object.assign(notes.get(rel), { ws: wsNow(), locked: notes.lockOf ? notes.lockOf(rel) : '' }); } catch (e) { return null; } }
+    case 'note-get': { try { return NP.get(notes, String(a || ''), wsNow(), FILE_KEY); } catch (e) { return null; } }
+    // A picture or file in it (note-page.js): put in by hand, chosen, or clicked. In the workspace it was opened in, as note-save.
+    case 'note-put': return NP.put(notesOf(a.ws), String(a.rel), a);
+    case 'note-pick': { const r = await dialog.showOpenDialog(win, { title: 'Add a picture or file', buttonLabel: 'Add', properties: ['openFile', 'multiSelections'] }); return r.canceled ? [] : NP.putAll(notesOf(a.ws), String(a.rel), r.filePaths); }
+    case 'note-file-open': {
+      const st = notesOf(a.ws), rel = String(a.rel), l = String(a.l), p = NP.fileIn(st, rel, l), ws = workspaces.get(String(a.ws || '')) ? String(a.ws) : wsNow(), task = a.framed && conns.task(t.taskOf || '') ? t.taskOf : '';
+      if (!p) throw new Error('That file isn’t there any more.');
+      if (/\.(xlsx|xlsm|xlsb|xls|ods|numbers|csv|tsv)$/i.test(p)) { openSheet(p, task ? { task, ws, asked: true } : {}); return true; }
+      if (task) beside(await fileView(task, NP.viewUrl(rel, l, ws, task, NP.nameIn(st, rel, l))), task, true, true); else tabs.open(NP.viewUrl(rel, l, ws), { after: t });
+      return true;
+    }
     // In the workspace it was opened in, whichever is shown by now.
-    case 'note-save': { const st = workspaces.get(String(a.ws || '')) ? bundle(String(a.ws)).notes : notes; const r = st.save(String(a.rel), String(a.text), a.base === undefined ? null : String(a.base)); return { at: Date.now(), copy: r.copy || '' }; }
+    case 'note-save': { const r = notesOf(a.ws).save(String(a.rel), String(a.text), a.base === undefined ? null : String(a.base)); return { at: Date.now(), copy: r.copy || '' }; }
     case 'unsaved': t.unsaved = !!a; return true;
     case 'note-open': openNote(String(a)); return true;
     case 'note-delete': { const rel = String(a); const nt = noteTab(rel); if (nt) nt.unsaved = false; notes.remove(rel); if (nt) closeTab(nt.id); return true; }
@@ -932,8 +944,8 @@ async function pageCommand(t, cmd, arg) {
     }
     // Opened beside the task (a tab in its right panel), exported, or shown in Finder.
     case 'task-file': {
-      { const x = !a.sheet && !a.f && conns.task(String(a.id || '')); if (x && x.there && visits && !taskFilePath(a.id, a.name)) await visits.shown(x, String(a.name)); }
-      const p = a.sheet ? sheetPath(a.sheet) : a.f ? filesPath(a.f) : taskFilePath(a.id, a.name);
+      { const x = !a.sheet && !a.f && !a.note && conns.task(String(a.id || '')); if (x && x.there && visits && !taskFilePath(a.id, a.name)) await visits.shown(x, String(a.name)); }
+      const p = a.note ? NP.fileIn(notesOf(a.ws), String(a.note), String(a.l)) : a.sheet ? sheetPath(a.sheet) : a.f ? filesPath(a.f) : taskFilePath(a.id, a.name);
       if (p && sheets && sheets.open.has(p)) await sheets.flush(p);
       if (!p) throw new Error('That file isn’t there any more.');
       if (a.act === 'reveal') { shell.showItemInFolder(p); return true; }
@@ -969,6 +981,7 @@ async function pageCommand(t, cmd, arg) {
     }
     // The file viewer's own facts: what the file is, and where to load it from.
     case 'file-info': {
+      if (param(t, 'note')) return NP.info(notesOf(param(t, 'ws')), param(t, 'note'), param(t, 'l'), param(t, 'ws') || wsNow(), FILE_KEY);
       if (param(t, 'sheet')) {
         const p = sheetPath(param(t, 'sheet'));
         if (!p) return null;

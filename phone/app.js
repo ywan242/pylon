@@ -1385,7 +1385,7 @@ function closeSee() { deaf(); const b = $('.see'); if (b) b.remove(); S.see = nu
 function drawSee() {
   const x = history.state && history.state.see;
   if (!x) { const from = S.see && S.see.doing; closeSee(); if (from) running(); return; } // (back from one that runs: to all of them)
-  if (S.see && (x.site ? S.see.site : x.out ? S.see.out === x.out : x.doing ? S.see.doing === x.doing : S.see.x && S.see.x.key === x.key && S.see.x.to === x.to)) return;
+  if (S.see && (x.site ? S.see.site : x.out ? S.see.out === x.out : x.doing ? S.see.doing === x.doing : S.see.x && S.see.x.key === x.key && S.see.x.to === x.to && (S.see.x.in || '') === (x.in || ''))) return;
   closeSee();
   if (x.site) { openSite(); return; }
   if (x.doing) { openDoing(x.doing); return; }
@@ -1394,7 +1394,14 @@ function drawSee() {
   app.append(el(`<div class="see" role="dialog" aria-label="${esc(x.name || 'What it shows')}"><div class="tb"><button class="ib" data-do="back" aria-label="Back">${I.back}</button><span class="t2"><b>${esc(x.name)}</b><small>${esc(x.place || '')}</small></span></div><div class="lk"><span class="spin"></span></div></div>`));
   seePart(0);
 }
-const one = (x) => { if (x.pin) return { pin: x.pin }; const [a, n, what] = x.key.split(':'); return { id: x.of || at(), at: a, n: Number(n), what, to: x.to }; };
+const one = (x) => { const i = x.in ? { in: x.in } : {}; if (x.pin) return { pin: x.pin, ...i }; const [a, n, what] = x.key.split(':'); return { id: x.of || at(), at: a, n: Number(n), what, to: x.to, ...i }; };
+// A picture or file in the note that's shown, on its own.
+function seeIn(to, name) { const x = S.see && S.see.x; if (x) { history.pushState({ ...(x.pin ? {} : { talk: at() }), see: { ...x, in: to, name } }, '', location.href); moved(); } }
+// Its pictures, as they come in view.
+function picsIn(box) {
+  const V = S.see, o = new IntersectionObserver((l) => { for (const e of l) if (e.isIntersecting) { o.unobserve(e.target); call('view', { ...one(V.x), in: e.target.dataset.in }).then((r) => { if (r.src) e.target.src = r.src; }).catch(() => {}); } }, { root: box, rootMargin: '600px' });
+  for (const i of box.querySelectorAll('img[data-in]:not([src])')) o.observe(i);
+}
 // One part of it: an artboard, a page, a tab. The one it was stays until the next has come.
 async function seePart(part, want) {
   const V = S.see, n = ++V.n, live = () => S.see === V && V.n === n;
@@ -1417,6 +1424,7 @@ async function seePart(part, want) {
   else lk.innerHTML = `<div class="one"><p>${esc(r.why)}</p></div>`;
   const keep = same ? [old.scrollLeft, old.scrollTop] : null;
   old.replaceWith(lk);
+  if (r.v === 'text' && r.html) picsIn(lk);
   if (keep) [lk.scrollLeft, lk.scrollTop] = keep;
   if (r.parts > 1) box.append(el(`<div class="pill"><button class="ib" data-part="-1" aria-label="Earlier" ${r.part ? '' : 'disabled'}>${I.back}</button><span>${r.label ? `${esc(r.label)}, ` : ''}${r.part + 1} of ${r.parts}</span><button class="ib fl2" data-part="1" aria-label="Next" ${r.part < r.parts - 1 ? '' : 'disabled'}>${I.back}</button></div>`));
   if (r.tabs && r.tabs.length > 1) { box.append(el(`<div class="tabs">${r.tabs.map((t, i) => `<button data-tab="${i}" class="${i === r.tab ? 'on' : ''}">${esc(t)}</button>`).join('')}</div>`)); const on = $('.tabs .on'); on.scrollIntoView({ inline: 'center', block: 'nearest' }); }
@@ -1892,6 +1900,7 @@ app.addEventListener('click', (e) => {
   }
   if ((b = q('[data-rm]'))) { const [f] = S.files[S.talk.id].splice(Number(b.dataset.rm), 1); if (f && f.url) URL.revokeObjectURL(f.url); drawPics(); return; }
   if ((b = q('[data-csee]'))) { const [id, c, n, what] = b.dataset.csee.split('|'); see(`${c}:${n}:${what}`, b.dataset.name, '', id); return; }
+  if ((b = q('.nt [data-in]'))) { seeIn(b.dataset.in, b.dataset.name); return; }
   if ((b = q('[data-see]'))) { see(b.dataset.see, b.dataset.name || (b.querySelector('b') || b.querySelector('span')).textContent); return; }
   if ((b = q('[data-choose]'))) { const V = S.see; closeSheet(); if (V && V.pick) pageCall('choose', { x: V.pick[0], y: V.pick[1], n: Number(b.dataset.choose) }).then((ok) => { if (!ok) drop('That list isn’t there any more. Tap it again.'); soonSite(V, 60); }).catch((err) => drop(err.message)); return; }
   if ((b = q('[data-box]'))) { const V = S.see; closeSheet(); if (V) { V.box = ''; pageCall('box', { ok: b.dataset.box === '1' }).catch((err) => drop(err.message)).finally(() => soonSite(V, 200)); } return; }

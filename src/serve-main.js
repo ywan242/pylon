@@ -11,6 +11,7 @@ const { net } = require('electron');
 const { pathToFileURL } = require('url');
 const { mediaType, serveFile } = require('./serve-file');
 const THEIRS = require('./theirs');
+const NP = require('./note-page');
 const { svg: appIconSvg } = require('./app-icons');
 // Handed in (main.js, give):
 //   ground: wsNow sendPages wsFor ROOT PAGES
@@ -149,13 +150,19 @@ function internal(req) {
     if (u.hostname === 'file' && u.pathname.startsWith('/raw/')) {
       const ok = u.searchParams.get('k') === FILE_KEY;
       const w = u.searchParams.get('ws'), F = w && workspaces.get(w) ? bundle(w).files : files; // (its own workspace's, whichever is shown)
-      const p = ok && (u.searchParams.get('pj') ? projectFile(u.searchParams.get('pj'), u.searchParams.get('f')) : u.searchParams.get('f') ? F && F.abs(u.searchParams.get('f')) : taskFilePath(u.searchParams.get('task'), u.searchParams.get('name')));
+      const nt = u.searchParams.get('note'), N = nt && (w && workspaces.get(w) ? bundle(w).notes : notes);
+      const p = ok && (nt ? N && NP.fileIn(N, nt, u.searchParams.get('l')) : u.searchParams.get('pj') ? projectFile(u.searchParams.get('pj'), u.searchParams.get('f')) : u.searchParams.get('f') ? F && F.abs(u.searchParams.get('f')) : taskFilePath(u.searchParams.get('task'), u.searchParams.get('name')));
       if (!p) return new Response('Not found', { status: 404 });
       // Pictures Chromium can't show (HEIC from an iPhone, TIFF): shown as a JPEG made of them.
       if (/\.(heic|heif|tiff?)$/i.test(p)) return viewable(p).then((j) => net.fetch(pathToFileURL(j || p).toString()));
       const media = mediaType(p);
       if (media && fs.existsSync(p)) return serveFile(p, media, req);
       return net.fetch(pathToFileURL(p).toString());
+    }
+    // A picture in a note: on the note's own page.
+    if (u.hostname === 'note' && u.pathname === '/in') {
+      const g = (k) => u.searchParams.get(k) || '', N = workspaces.get(g('ws')) ? bundle(g('ws')).notes : notes;
+      return g('k') === FILE_KEY && N ? NP.pic(N, g('f'), g('l'), viewable) : new Response('Not found', { status: 404 });
     }
     // PDF.js, for the PDF viewer: its library, viewer, and what text in other scripts needs (cmaps, fonts).
     const pj = /^\/pdfjs\/(build|web|web\/images|cmaps|standard_fonts|wasm|iccs)\/([A-Za-z0-9][A-Za-z0-9._-]*)$/.exec(u.pathname);

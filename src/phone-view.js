@@ -9,6 +9,7 @@ const { exportDesign } = require('./design-export');
 const { Book, load } = require('./sheets');
 const KN = require('./kinds');
 const { esc } = require('../ui/pages/md.js');
+const NF = require('./note-files');
 
 const WIDE = 1800, DOTS = 16e6; // a picture's width, and all of it: a phone draws no larger one whole
 const ROWS = 400, COLS = 40, CELL = 300, TEXT = 300000, KEEP_PDF = 90000;
@@ -19,17 +20,20 @@ const extOf = (f) => path.extname(f).slice(1).toLowerCase();
 /* ---------- Words ---------- */
 let MARK = null;
 const web = (u) => (/^https?:\/\//i.test(u || '') ? u : '');
-function reading(text) {
+// has: what a note holds (note-files.js); full: its pictures in it, else the phone asks for each as it comes in view.
+let PL = null;
+function reading(text, has, full) {
   if (!MARK) {
     const { Marked } = require('marked');
     // Only what Markdown says: HTML written in it shows as the words it is, and a link goes to the web or nowhere.
     MARK = new Marked({ gfm: true, renderer: {
-      html: (t) => esc(t), image: (href, title, t) => esc(t || ''), checkbox: (on) => `<i class="tk${on ? ' on' : ''}"></i>`,
-      link: (href, title, t) => (web(href) ? `<a href="${esc(href)}" data-href="${esc(href)}">${t}</a>` : t),
+      html: (t) => esc(t), image: (href, title, t) => PL.of(href) || esc(t || ''), paragraph: (t) => PL.paragraph(t), checkbox: (on) => `<i class="tk${on ? ' on' : ''}"></i>`,
+      link: (href, title, t) => PL.of(href) || (web(href) ? `<a href="${esc(href)}" data-href="${esc(href)}">${t}</a>` : t),
       table: (head, body) => `<div class="mdtable"><table><thead>${head}</thead><tbody>${body}</tbody></table></div>`,
     } });
   }
-  return MARK.parse(String(text).replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/, '').slice(0, TEXT));
+  PL = NF.places(has, (x, to, alone) => NF.row(x, to, alone, (y) => (full ? NF.dataUrl(y) : '')));
+  return PL.done(MARK.parse(String(text).replace(/\u0001/g, '').replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/, '').slice(0, TEXT)));
 }
 
 /* ---------- Pictures ---------- */
@@ -124,7 +128,8 @@ async function view(x, part, want, o) {
     const at = x.board ? Math.max(0, m.boards.findIndex((b) => b.id === x.board)) : Math.min(part, n - 1), b = m.boards[at];
     return { v: 'pic', name: m.title, type: 'Design', part: at, parts: n, label: b.title, w: b.w, src: await artboard(x.store, x.item, b, o.csp), live: playing(x.store.shown(x.item, b.id)) };
   }
-  if (x.kind === 'note') { const n = x.store.get(x.item); return { v: 'text', name: n.title, type: 'Note', html: reading(n.text) }; }
+  if (x.kind === 'note') { const n = x.store.get(x.item); return { v: 'text', name: n.title, type: 'Note', html: reading(n.text, x.store.held && x.store.held(x.item)) }; }
+  if (x.kind === 'data') return { v: 'pic', name: x.name, type: 'Picture', label: '', part: 0, parts: 1, src: x.src };
   if (x.kind === 'sheet') return Object.assign({ v: 'sheet', name: x.name, type: 'Sheet' }, x.store.table ? await x.store.table(part, want) : table(await x.store.get(path.join(x.store.dir, x.item)), part, want));
   // (A film doesn't go to a phone: a picture of it, and how long it is.)
   if (x.kind === 'video') { const m = x.store.meta(x.item), src = await o.cover(x.ws, x.item); if (!src) throw new Error(m.length ? 'It can’t be shown just now. Try again in a moment.' : 'There’s nothing in it yet.'); return { v: 'pic', name: m.title, type: 'Video', part: 0, parts: 1, label: `${KN.sub(KN.kindOf('video'), x.store, x.item)}. It plays on ${x.mac}.`, src }; }

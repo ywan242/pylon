@@ -331,7 +331,7 @@ async function theirsCommand(t, a) {
     if (!c) return r;
     r.name = c.title;
     if (c.kind === 'design') r.boards = c.boards.map(({ html, ...b }) => b);
-    else if (c.kind === 'note') r.html = PV.reading(c.text);
+    else if (c.kind === 'note') r.html = PV.reading(c.text, c.files, true);
     else if (c.kind === 'sheet') r.table = await THEIRS.store(c).table(Math.max(0, a.tab | 0), a.want | 0);
     else { r.tiles = c.tiles; r.range = c.range; }
     return r;

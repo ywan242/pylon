@@ -107,6 +107,7 @@ const shown = (store, rel, text) => Object.fromEntries([...held(store, rel, text
 const oneOf = (store, rel, to) => held(store, rel, store.read(rel)).get(String(to)) || null;
 // A picture in it as a data: URL, for a page of its own (an export, a guest). '': none to show.
 function dataUrl(x) {
+  if (x && x.data) return x.data;
   if (!x || !x.file) return '';
   try {
     let b = fs.readFileSync(x.file), k = picKind(b);
@@ -295,6 +296,38 @@ function receive(store, rel, v, was, text) {
 }
 
 /* ---------- To look at ---------- */
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+// Put in place of them while Markdown is read, and drawn after: one that's alone in its paragraph is a block.
+// draw(x, its link, alone) → HTML
+function places(has, draw) {
+  const l = [], mark = (to) => `\u0001${l.push(to) - 1}\u0001`, put = (s, alone) => s.replace(/\u0001(\d+)\u0001/g, (m, i) => draw(has.get(l[i]), l[i], alone));
+  return {
+    of: (href) => (has && has.has(href) ? mark(href) : null),
+    paragraph: (t) => (/^(?:\s|<br>|\u0001\d+\u0001)+$/.test(t) && t.trim() ? put(t.replace(/<br>/g, ''), true) : `<p>${t}</p>\n`),
+    done: (html) => put(html, false),
+  };
+}
+// Beside its words where it isn't shown.
+const SAID = (x) => ({ gone: 'Not found', coming: 'On its way', big: 'Too big to share', kept: `${sizeOf(x.size)}, not shared` })[x.state] || sizeOf(x.size);
+const ICON = (pic) => `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${pic ? '<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M2.5 11l3-3 3 3 2-2 2.5 2.5"/>' : '<path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/>'}</svg>`;
+// To read, on a phone or someone else's copy. src(x) → a picture's address, or '' when the page asks for it by data-in.
+function row(x, to, alone, src) {
+  const here = x.file || x.data, gone = ['gone', 'coming', 'big'].includes(x.state), is = here ? ` data-in="${esc(to)}" data-name="${esc(x.name)}"` : '';
+  if (x.pic && here) { const i = `<img alt="${esc(x.name)}"${src(x) ? ` src="${src(x)}"` : ''}${is}>`; return alone ? `<p class="pic">${i}</p>` : i; }
+  return alone ? `<p class="fl${gone ? ' gone' : ''}"${is}>${ICON(x.pic)}<span class="n">${esc(x.name)}</span><span class="s">${SAID(x)}</span></p>` : `<span class="fli"${is}>${esc(x.name)}</span>`;
+}
+// The note's text as HTML for a page of its own (an export): its pictures in it, a file by its name alone.
+// has: what it holds (held); mark(x): words that stand for a picture, for what can't take it in the page (note-word.js).
+function toHtml(text, has, mark) {
+  const { marked } = require('marked'), r = new marked.Renderer(), { image, link } = r;
+  r.image = function (href, title, t) { const x = has.get(href), m = x && mark ? mark(x) : ''; if (m) return m; const u = mark ? '' : dataUrl(x); return !x ? image.call(this, href, title, t) : u ? `<img src="${u}" alt="${esc(x.name)}">` : `<span class="gone">${esc(x.name)}</span>`; };
+  r.link = function (href, title, t) { return has.has(href) ? `<span class="file">${t}</span>` : link.call(this, href, title, t); };
+  return marked.parse(text.replace(/^---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/, ''), { gfm: true, renderer: r });
+}
+// Its files beside an exported Markdown file, where its text says they are.
+function beside(has, dir) {
+  for (const [to, x] of has) { const l = own(to); if (!l || !x.file) continue; const f = path.join(dir, l); fs.mkdirSync(path.dirname(f), { recursive: true }); if (!fs.existsSync(f)) fs.copyFileSync(x.file, f, fs.constants.COPYFILE_FICLONE); }
+}
 // What's in it, for an agent: a line each, with where it is.
 function told(store, rel, text) {
   const l = [...held(store, rel, text)];
@@ -306,4 +339,22 @@ function told(store, rel, text) {
   }).join('\n');
 }
 
-module.exports = { DIR, PIC, SEND, sizeOf, picKind, links, words, line, insert, own, held, shown, oneOf, dataUrl, put, takeIn, remember, gone, settle, values, norm, light, isKey, receive, told, named };
+// Someone who may read the conversation gets a copy of the note (theirs.js): its pictures in it, its files by name. Not
+// one that another person put in by the name of a file here.
+function pack(store, rel, text) {
+  const theirs = store.info(rel).theirs || {};
+  let left = SEND;
+  return [...held(store, rel, text)].slice(0, 500).map(([to, x]) => {
+    const no = theirs[own(to)], d = x.pic && !no && x.size <= left ? dataUrl(x) : '';
+    left -= d.length;
+    return { to, name: x.name, pic: x.pic, size: no ? 0 : x.size, data: d, state: no ? 'gone' : x.state === 'kept' ? 'big' : x.pic && x.file && !d ? 'big' : x.state };
+  });
+}
+// The same as it came, each field checked. → as held
+function unpack(l) {
+  const s = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
+  return new Map((Array.isArray(l) ? l : []).slice(0, 500).filter((x) => x && typeof x === 'object' && s(x.to, 2000)).map((x) => [s(x.to, 2000), { name: s(x.name, 300) || 'File', pic: x.pic === true, size: Math.max(0, Number(x.size) || 0), at: 0, file: '',
+    data: typeof x.data === 'string' && /^data:image\/(?:png|jpeg|gif|webp|avif|bmp|svg\+xml);base64,[A-Za-z0-9+/=]*$/.test(x.data) ? x.data : '', state: ['gone', 'coming', 'big'].includes(x.state) ? x.state : '' }]));
+}
+
+module.exports = { look, made, SIDE, places, row, pack, unpack, toHtml, beside, DIR, PIC, MIME, headOf, SEND, sizeOf, picKind, links, words, line, insert, own, held, shown, oneOf, dataUrl, put, takeIn, remember, gone, settle, values, norm, light, isKey, receive, told, named };

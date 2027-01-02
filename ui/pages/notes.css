@@ -35,6 +35,22 @@
 .doc blockquote { margin: 0 0 var(--s-3); padding-left: 14px; border-left: 3px solid var(--line-strong); color: var(--text-dim); }
 .doc hr { border: 0; height: 1px; background: var(--line-strong); margin: var(--s-5) 0; }
 
+/* Pictures and files in it (note-files.js) */
+.doc .pic { margin: var(--s-4) 0; }
+.doc .pic img { display: block; max-width: 100%; max-height: 420px; border-radius: var(--r-lg); }
+.doc img[data-l] { max-width: 100%; cursor: default; }
+.doc .fl { display: flex; align-items: center; gap: 10px; height: 40px; margin: 0 0 var(--s-3); padding: 0 var(--s-3); border: 1px solid var(--line); border-radius: var(--r-lg); font-size: var(--t-base); line-height: 20px; cursor: default; user-select: none; }
+.doc .fl + .fl { margin-top: -4px; }
+.doc .fl svg, .doc .flin svg { flex: none; color: var(--text-dim); }
+.doc .fl .n { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.doc .fl .s { margin-left: auto; color: var(--text-faint); white-space: nowrap; }
+.doc .fl:not(.gone):hover { background: var(--bg-soft); }
+.doc .fl.gone { border-style: dashed; border-color: var(--line-strong); }
+.doc .gone .n, .doc .flin { color: var(--text-dim); }
+.doc .flin svg { vertical-align: -3px; margin-right: var(--s-1); }
+.nscroll { position: relative; }
+.dropat { position: absolute; height: 2px; border-radius: 1px; background: var(--accent); pointer-events: none; }
+
 /* Beside a task the panel draws the bar's actions; formatting stays here. */
 body.framed.notepage .pgbar { display: none; } /* beside a task the panel's bar has the name, Comment and … */
 
