@@ -1,0 +1,71 @@
+# The Pylon account and its cloud
+
+Three services beside Pylon: Identity (whose account it is, and its Pylons), Payment (the money in it) and Cloud (websites, servers,
+storage, databases rented for it). Their addresses are the setting `services` (`services.identity`, `.payment`, `.cloud`; https, or
+this Mac). While one is empty nothing of this shows: no command, no help, no line for agents, and the pages get `on: false`.
+
+| File | What's in it |
+|---|---|
+| src/account.js | the key, signing in and out, passes, signed calls |
+| src/cloud.js | what's asked of Payment and Cloud: order numbers, asking again, who pays, uploads |
+| src/cloud-open.js | tickets, and what they open: a server, storage, a database |
+| src/cloud-cmd.js | `pyl cloud`: its help and its words |
+| src/account-card.js | the card in an agent's conversation while a command waits for the user |
+| src/account-main.js | the five put together, with Electron's parts; what the pages ask |
+
+## Secrets
+
+- This Pylon's key and the renewal token are in account.sealed, sealed as the vault is (key-place.js). A file that can't be opened is never
+  written over: the next sign-in puts it aside (account.sealed.shut-…) and begins a new one. The key outlives a sign-out, so signing in again adds no second Pylon.
+- Passes (5 minutes, one service each) and tickets (an hour at most) are only in memory. Every request is signed with the key (DPoP),
+  so a copied one opens nothing elsewhere. The renewal token goes only to the address that gave it.
+- An agent gets none of them, nor the address of a page that's only for a person: it says that the page is open in the browser.
+
+## Signing in
+
+On Identity's page in the user's own browser (it answers at 127.0.0.1, at a port open only meanwhile), or with an address typed in Pylon
+and the code mailed to it. That mail has a link too: its page opens `pylon://signed-in?word=…`, and the Pylon that asked hands the word in
+instead of the code; another one says it isn't for it.
+
+For a page: `account-state`, and the event `account` says look again. It gives
+`{ on, browser, signedIn, who: { name, address, way }, step, fault, word, address, say, triesLeft, resendAt, knownBy }`.
+
+- `on`: false: show nothing. `browser`: false on another Mac's screen: only the address and its code work there.
+- `step`: `''`; `browser` (waiting for them there; `google`: on Google's page, else on Identity's, with every way); `checking`; `code` (to type; `address` is where it went); `new` (the address is theirs and has no account:
+  make one, or open the one they have. `knownBy` has `google` when that address is known by Google).
+- `say`: the service's own sentence for this step (a wrong code). `fault`: how the last try ended, in words. `resendAt`: from when a new code can be asked for (ms).
+- `word`: the fixed word of the last refusal (`wrong_code`, `wrong_link`, `too_soon`, `too_many`, `bad_address`, `offline`, `refused`, `late`, `over`…), else `''`.
+  `code_over` at step `code`: the old code no longer worked and a new one went out by itself. `link_only`: after ten wrong codes
+  in a day only the email's link works.
+- After a failed `account-ask` `address` stays, with step `''`. `who.way`: `google` or `email`; `''` until `account-more` has learned it.
+- `account-more`: `{ ways: [{ kind: 'google' | 'email', address }], macs: [{ id, name, last, this }] }` (`last`: ms or `''`), or `{ fault }`.
+  `account-remove {value: id}` gives the same afterwards; this Mac's own id signs out here.
+- Agents get name and address from the account (`pyl email`), and from "Continue with Google" when there's none. An inbox's sign-in begins with the account's address only when they signed in to it with Google.
+- To do, each giving the view after it: `account-google`, `account-ask {value: address}`, `account-again`, `account-code {value}`,
+  `account-new`, `account-cancel`, `account-out`, and Identity's own page `account-ways` (the account is closed there too).
+- At `new`, `account-google` or `account-ask` with another address adds the proven address to the account that one opens.
+- `account-out` has `listed: true` when Identity didn't answer: signed out here, but still on the account's list.
+
+## What needs the user
+
+- Signing in, money and a higher limit put a card in the agent's conversation, one for each: it stands at Needs you and the command waits.
+  The card's button opens the page anew, a fresh one each time. When this Mac was touched in the last 5 minutes the page opens at once too.
+- Done in any way (on the page, in Settings, on another Mac), the card goes and the command carries on: an order that lacked money is sent again.
+- The command gone meanwhile (a time limit): the card stays, nothing is ordered behind it, and once it's done the agent hears to run it again.
+- "Not now" ends a sign-in that the card began, never one the user began in Settings.
+- "Not now": code 2. No answer in time: code 6. A command outside a conversation has no card: the page only opens.
+
+## Guests
+
+The account is the user's money and data. In a guest's turn (`turnOf`; also a job handed on for them, and a hook made in such a turn: `whose`)
+every `pyl cloud` is refused, looking too (code 77), and so is what the pages ask about the account (`pyl web pylon`).
+
+## Asking for things
+
+- Every change has an order number. A new thing's is kept in cloud-orders.json until its answer is there: the same order after a lost answer sends the same number, so nothing is rented twice. Other changes get a new number with each command: an old one would get its old answer and change nothing.
+- Done, but no answer to how it is now: the agent hears that it was done (code 0), and to look later.
+- The first order makes Cloud ask who pays: Payment signs a note, by itself, and only Payment at the address in the setting.
+- A ticket is to read first. Only when the thing says it takes one to write (it has done nothing then) Pylon gets that.
+- A server signs its answers with the key Cloud named, for this very question; any other answer is thrown away.
+- A website's files are packed without names that begin with a dot (.env, .git), node_modules and links.
+- A test copy never opens the browser: `require('./account-main').opened` has the addresses.

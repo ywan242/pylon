@@ -19,7 +19,7 @@ const FREE = list(`
   files-open files-close notes-search notes-list note-get note-save unsaved note-open notes-folder designs-list design-get design-change-point design-change-focus comment-show
   comment-point design-open videos-list video-cover video-get video-open dashboards-list dash-get dash-open dash-discard dash-tile-set dash-refresh dash-stop access-get hooks-list conn-hooks look-show look-open file-info
   task-pane-close task-doing task-show ask-writing needs-list needs-past needs-past-open agents-ready settings-get status cli-info memos open-conn open-list open-task vault-list privacy-info
-  usage-get google-state setup-list about welcome-icon copy
+  usage-get google-state account-state account-more setup-list about welcome-icon copy
   note-layout vbar-size overlay side-keys navigate back forward reload tab-select tab-close row-task-files devices-menu voice-times talk-ready site-suggest
   ws-memory agent-memory test-log`);
 const YES = 'That’s the user’s answer to give: Pylon asked them, not you.';
@@ -28,7 +28,7 @@ const SECRET = 'Passwords, keys and cards stay between the user and Pylon’s va
 const DOOR = 'Who gets into this Pylon is the user’s to say: pyl devices connect puts the code and the question on a card.';
 const TERM = 'A terminal of Pylon’s runs outside your own limits. Run commands in your shell; for a server, pyl ssh.';
 const NEVER = new Map([
-  [YES, 'dash-keep prompt-answer task-answer task-signin task-pay task-key login-code login-tab google-begin google-cancel'],
+  [YES, 'dash-keep prompt-answer task-answer task-signin task-pay task-key login-code login-tab google-begin google-cancel account-remove account-google account-ask account-again account-code account-new account-cancel account-out account-ways'],
   [WORDS, 'task-reply task-send-now crew-talk files-ask files-task dash-ask look-ask look-task-open design-task cal-task ws-start design-change-reply design-change-stop comment-undo app-comment conn-setup conn-setup-more project-fix talk-begin voice-start voice-soon voice-stop voice-take voice-level'],
   [SECRET, 'vault-reveal vault-copy vault-add vault-update cards-add cards-update cards-rules conn-secret conn-renew conn-key conn-ssh-password token-new'],
   [DOOR, 'device-offer device-phone device-answer device-offer-end device-link device-link-copy device-link-cancel device-link-join device-join device-join-end'],
@@ -59,6 +59,7 @@ function inPage(what, a, b, c) {
   const W = window.__ui || (window.__ui = { refs: new Map(), of: new WeakMap(), n: 0, pre: '' });
   const seen = (e) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && !(s.opacity === '0' && s.pointerEvents === 'none'); };
   const flat = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+  const hid = (e) => e.type === 'password' || e.autocomplete === 'one-time-code'; // (never said what's in it)
   const CTL = 'button, a[href], input, textarea, select, summary, [role=button], [role=switch], [role=tab], [role=checkbox], [role=menuitem], [contenteditable=true], [contenteditable=""], [data-do], [data-act], [tabindex]:not([tabindex="-1"]), .trow, .row[data-id]';
   const row = (e) => { const r = e.closest('.row, li, label'); const t = r && (r.querySelector('.t') || r); return t ? flat(t.innerText).slice(0, 80) : ''; };
   const name = (e) => flat(e.getAttribute('aria-label') || (/^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName) ? (e.labels && e.labels[0] && e.labels[0].innerText) || e.placeholder : e.innerText) || e.title || row(e)).slice(0, 120);
@@ -71,7 +72,7 @@ function inPage(what, a, b, c) {
     if (on) s.push(on === 'true' ? 'on' : 'off');
     if (e.getAttribute('aria-selected') === 'true' || e.getAttribute('aria-current')) s.push('chosen');
     if (e.tagName === 'SELECT') s.push(`now “${flat((e.selectedOptions[0] || {}).text)}”, of: ${[...e.options].map((o) => flat(o.text)).join(' | ').slice(0, 400)}`);
-    else if (kind(e) === 'field') { const v = e.type === 'password' ? (e.value ? '(filled in)' : '') : flat(e.isContentEditable ? e.innerText : e.value).slice(0, 200); s.push(v ? `“${v}”` : 'empty'); }
+    else if (kind(e) === 'field') { const v = hid(e) ? (e.value ? '(filled in)' : '') : flat(e.isContentEditable ? e.innerText : e.value).slice(0, 200); s.push(v ? `“${v}”` : 'empty'); }
     return s.length ? ` (${s.join(', ')})` : '';
   };
   const keys = (at, k) => {
@@ -85,7 +86,7 @@ function inPage(what, a, b, c) {
     const out = [], walk = (n) => {
       if (n.nodeType === 3) { out.push(n.nodeValue); return; }
       if (n.nodeType !== 1 || !seen(n) && getComputedStyle(n).display !== 'contents' || /^(BUTTON|SVG|svg|STYLE|SCRIPT)$/.test(n.tagName)) return;
-      if (/^(INPUT|TEXTAREA|SELECT)$/.test(n.tagName)) { const v = n.type === 'password' ? '' : n.type === 'checkbox' || n.type === 'radio' ? (n.checked ? 'on' : 'off') : n.tagName === 'SELECT' ? (n.selectedOptions[0] || {}).text : n.value; out.push(v ? `“${flat(v).slice(0, 120)}”` : '(empty)'); return; }
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(n.tagName)) { const v = hid(n) ? '' : n.type === 'checkbox' || n.type === 'radio' ? (n.checked ? 'on' : 'off') : n.tagName === 'SELECT' ? (n.selectedOptions[0] || {}).text : n.value; out.push(v ? `“${flat(v).slice(0, 120)}”` : '(empty)'); return; }
       for (const c of n.childNodes) walk(c);
       if (!/^inline/.test(getComputedStyle(n).display)) out.push('\n');
     };
@@ -103,7 +104,7 @@ function inPage(what, a, b, c) {
     for (let x = e.parentElement, n = 0; !o && x && x !== document.body && n < 6; x = x.parentElement, n++) if ([...x.querySelectorAll(typed)].some(seen)) o = x;
     if (!o) return '';
     return [...(o === e ? [e] : o.querySelectorAll(typed))].filter(seen).slice(0, 8).map((x) => {
-      const v = x.type === 'password' ? '(hidden)' : x.tagName === 'SELECT' ? (x.selectedOptions[0] || {}).text : x.value, was = x.tagName === 'SELECT' || x.type === 'password' ? '' : x.defaultValue;
+      const v = hid(x) ? '(hidden)' : x.tagName === 'SELECT' ? (x.selectedOptions[0] || {}).text : x.value, was = x.tagName === 'SELECT' || hid(x) ? '' : x.defaultValue;
       return `${name(x)}: ${was && was !== v ? `“${flat(was).slice(0, 150)}” → ` : ''}${v ? `“${flat(v).slice(0, 300)}”` : '(empty)'}`;
     }).join('\n');
   };
@@ -193,7 +194,7 @@ function inPage(what, a, b, c) {
     return { label, row: said };
   }
   if (what === 'type') {
-    if (e.type === 'password') return { none: 'A password is typed by the user, or by Pylon from its vault.' };
+    if (hid(e)) return { none: 'A password is typed by the user, or by Pylon from its vault.' };
     e.focus();
     if (e.tagName === 'SELECT') return { none: 'That’s a choice: use select.' };
     const clear = c && c.clear, whole = clear || e.isContentEditable ? b : e.value + b;

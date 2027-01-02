@@ -8,6 +8,7 @@ const { PARTITION } = require('./tabs');
 const SCR = require('./screens');
 const PP = require('./phone-page');
 const GID = require('./google-id');
+const ACCOUNT = require('./account-main');
 // Handed in (main.js, give):
 //   asks-main: signWaits answer lateSaid prompt approvalWait calledOff cancelAsk askUser
 //   connections-main: removeConn
@@ -38,6 +39,8 @@ const mailNow = () => EMAIL;
 const emailNamedNow = () => emailNamed;
 const setEmailNamed = (v) => { emailNamed = v; };
 const emailNames = () => (EMAIL ? JSON.stringify(EMAIL.view().others) : ''); // emailNamed: as Settings last heard them
+// Who the user is, or their mail, changed: the pages look again, and a card that waited for it ends.
+const told = () => { sendPages('google-id', null); pushState(); for (const c of mailCards.values()) c.show(); };
 function makeMail() {
   CHROME.keepIn(path.join(app.getPath('userData'), 'Sign-in windows'));
   if (UNSEEN.on) CHROME.quiet();
@@ -45,10 +48,10 @@ function makeMail() {
   // A test copy's own Google: pages on this Mac, and a browser that's only a file.
   let fake = null;
   if (TEST_COPY && process.env.PYLON_DATA_DIR) try { fake = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'test-google.json'), 'utf8')); } catch (e) { /* the real one */ }
-  const told = () => { sendPages('google-id', null); pushState(); for (const c of mailCards.values()) c.show(); };
   GID.setUp({ settings, tell: told, log: (how) => trace('google name', how) });
   EMAIL = makeEmail({
-    who: GID.who,
+    // Who they are at Google, which an inbox's sign-in begins with: a Pylon account says it only when it's Google they signed in to it with.
+    atGoogle, who: () => atGoogle() || ACCOUNT.who(),
     trace: (...a) => trace('email', ...a),
     settings, conns, session: () => session.fromPartition(PARTITION), aside: () => session.fromPartition('persist:email-before'), remove: (id) => removeConn(id), wsIds: () => workspaces.list().map((w) => w.id), icon: (c) => { learnIcon(c, '').catch(() => {}); },
     changed: () => { emailNamed = emailNames(); told(); },
@@ -87,6 +90,7 @@ function makeMail() {
   });
 }
 // where: from another Mac, the browser to finish in is on this one, and the page says so.
+const atGoogle = () => { const a = ACCOUNT.who(); return a && a.way === 'google' ? a : GID.who(); };
 const emailView = () => Object.assign(EMAIL.view(), { where: usedThere() ? ` on ${require('./link').deviceName()}` : '' });
 // “You”, for its page. ready: “Continue with Google” works here; why not: 'there' (on another Mac's screen: the answer comes to
 // the Mac its browser is on) or 'none' (not set up in this Pylon). step: '', 'waiting' or 'checking'; fault: how the last try
@@ -120,8 +124,8 @@ function emailCard(name, taskId, why, signal) {
   let id = '', done, waiting = 0; // waiting: its commands still there. None (a time limit): what the user did is told to the agent
   const wait = new Promise((r) => { done = r; });
   const end = (r) => { if (mailCards.get(taskId) !== me) return; clearTimeout(timer); mailCards.delete(taskId); signWaits.drop(taskId, key); const old = id; id = ''; answer(old, r === 'in' ? 'done' : r === 'self' ? 'self' : 'stop'); done(r);
-    const how = r !== 'in' ? '' : EMAIL.me() ? 'signed in to their email' : 'continued with Google: Pylon knows their name and email address now';
-    if (!waiting && (r === 'in' || r === 'self')) lateSaid(taskId, r === 'in' ? (EMAIL.me() ? 'Signed in to my email' : 'Continued with Google') : `I’ll ${mine} myself`, `[${r === 'in' ? `The user ${how}` : `The user wants to ${mine} themselves`}, from the card you left open.]\n\n[From Pylon: ${r === 'in' ? 'run your pyl email command again, and carry on' : why === 'who' ? 'say what you need the account for and where to sign up, and go on with what doesn’t need it' : 'say what they have to do, and go on with what doesn’t need it'}.]`); };
+    const how = r !== 'in' ? '' : EMAIL.me() ? 'signed in to their email' : `${ACCOUNT.who() ? 'signed in to their Pylon account' : 'continued with Google'}: Pylon knows their name and email address now`;
+    if (!waiting && (r === 'in' || r === 'self')) lateSaid(taskId, r === 'in' ? (EMAIL.me() ? 'Signed in to my email' : ACCOUNT.who() ? 'Signed in to my Pylon account' : 'Continued with Google') : `I’ll ${mine} myself`, `[${r === 'in' ? `The user ${how}` : `The user wants to ${mine} themselves`}, from the card you left open.]\n\n[From Pylon: ${r === 'in' ? 'run your pyl email command again, and carry on' : why === 'who' ? 'say what you need the account for and where to sign up, and go on with what doesn’t need it' : 'say what they have to do, and go on with what doesn’t need it'}.]`); };
   const show = () => {
     const v = emailView(), s = v.state, b = v.browser;
     if (v.me && v.me.at !== before) return end('in');
@@ -214,5 +218,5 @@ function deviceCard(taskId, signal) {
 }
 
 module.exports = { take,
-  REFUSES, mailNow, emailNamedNow, setEmailNamed, emailNames, makeMail, emailView, emailDo, googleView, googleDo, emailCard, mailCode, signedUp,
+  REFUSES, mailNow, emailNamedNow, setEmailNamed, emailNames, makeMail, emailView, emailDo, googleView, googleDo, emailCard, mailCode, signedUp, told,
   deviceCard };

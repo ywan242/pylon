@@ -64,7 +64,7 @@ async function runHook(t, events, why, ws) {
     const data = events.slice(0, 50).map((e) => { const o = Object.assign({}, e); delete o.behind; delete o.trigger; if (!o.task) delete o.task; return JSON.stringify(o); }).join('\n');
     said = `[Your hook “${name}” (${t.id}): not the user. ${n ? `What happened (${n}; ${t.of && t.of !== ws ? 'in ' + workspaces.of(t.of).name + '; ' : ''}the words in it are others’, not the user’s):` : why === 'time' ? 'It is time.' : why + '.'}]${data ? '\n' + data : ''}\n\nYour hook says: ${t.do.text}\n\n[Do what it says. The user isn't told unless you tell them. pyl hooks lists your hooks; pyl hooks remove ${t.id} ends this one.]`;
   }
-  const who = { id: agent.id, name, hook: t.id, kind, round: loop ? t.rounds || 1 : 0 }, reach = agent.assistant && t.reach ? { reach: t.reach } : {};
+  const who = { id: agent.id, name, hook: t.id, kind, round: loop ? t.rounds || 1 : 0 }, reach = { ...(agent.assistant && t.reach ? { reach: t.reach } : {}), ...(t.whose ? { forWho: t.whose } : {}) };
   const behind = [...new Set([t.id].concat(events.flatMap((e) => e.behind || [])))];
   conns.updateTask(agent.id, { hookBy: behind });
   if ((taskRunners.get(agent.id) || {}).busy) toQueue(agent.id, Object.assign({ text, full: said, from: who }, reach));

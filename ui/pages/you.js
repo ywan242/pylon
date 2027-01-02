@@ -24,6 +24,7 @@ function youRow(first) {
 }
 // On the first page: optional, Start never waits for it.
 function youFirst() {
+  if (A.v.on) return head('You') + `<div class="group">${acctRows(true)}</div>` + acctNote();
   const r = youRow(true);
   return r && head('You') + `<div class="group">${r}</div>` + (S.google && S.google.on ? '' : note('Optional. ' + YOU_USE));
 }
@@ -31,8 +32,10 @@ function youFirst() {
 function renderYou() {
   if (!S.s) return;
   if (WELCOME) return renderWelcome();
-  $('you').innerHTML = head('You') + `<div class="group">${youRow()}`
-    + row('Your name', 'Shown to people you share with.', `<input class="ui-field" data-set-text="yourName" value="${esc(S.s.yourName)}" placeholder="As on this Mac" spellcheck="false" aria-label="Your name">`) + '</div>';
+  const on = A.v.on; // a Pylon account (account.js), in place of Google's own row
+  $('you').innerHTML = head('You') + `<div class="group">${on ? acctRows() + acctOlder() : youRow()}`
+    + row('Your name', 'Shown to people you share with.', `<input class="ui-field" data-set-text="yourName" value="${esc(S.s.yourName)}" placeholder="As on this Mac" spellcheck="false" aria-label="Your name">`) + (on ? acctWaysRow() + '</div>' + acctNote() + acctMacs() : '</div>');
+  acctDrawn();
 }
 async function loadYou() { S.google = await call('google-state'); renderYou(); }
 async function youDo(what) { S.google = await (what === 'begin' ? call('google-begin') : what === 'cancel' ? call('google-cancel') : call('google-out')); renderYou(); }

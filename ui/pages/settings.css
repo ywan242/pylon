@@ -30,6 +30,12 @@ section h2, .ui-section-head h2 { margin: 0; font-size: var(--t-sm); line-height
 /* Google's mark, its own colors: on “Continue with Google” (a button like any other) and before the address. */
 .gsg { flex: none; width: 18px; height: 18px; background: url(google.png) center/contain no-repeat; }
 .ui-button .gsg { width: 16px; height: 16px; }
+/* The Pylon account: an address, its code, its Macs. */
+.row .ico, #you .dvi { flex: none; color: var(--text-dim); } .row > .in { flex: none; width: 18px; }
+#you .r, #welcome .r { flex-wrap: nowrap; } .row .d .bad { color: var(--bad); }
+.row .r > #acctMail { width: 176px; } .mailrow.has .r > #acctMail { width: 162px; }
+.row .r > .ui-field.code { width: 96px; text-align: center; font-variant-numeric: tabular-nums; } .ui-field.code.error { border-color: var(--bad); }
+#you .group + .ui-section-head, #you .note + .ui-section-head { margin-top: 28px; }
 /* An AI: its mark, its name, its state in two words. */
 .aimark { flex: none; width: 18px; height: 18px; }
 .row .st { display: inline-flex; align-items: center; gap: 6px; color: var(--text-faint); font-size: var(--t-sm); white-space: nowrap; }

@@ -260,6 +260,7 @@ function renderWelcome() {
     + youFirst() + head('Connect your AI') + `<div class="group">${st ? AIS.map(aiRow).join('') : '<div class="empty">Checking…</div>'}</div>`
     + head('This Mac') + '<div class="group">' + row('Keep it awake while plugged in', '', toggle('keepAwake', S.s.keepAwake)) + usageRow() + '</div>'
     + `<div class="go">${ready ? btn('Start', 'welcome-start', {}, 'primary') : ''}</div></div>`;
+  acctDrawn();
 }
 
 /* ---------- This Mac ---------- */
@@ -680,6 +681,7 @@ document.addEventListener('click', async (e) => {
     case 'vault-copy': if (await call('vault-copy', { id: d.id, field: d.field })) toast('Copied. Clears in a minute.'); break;
     case 'share-paste': await call('share-paste', {}); break;
     case 'you-do': await youDo(d.what); break;
+    case 'acct-do': await acctDo(d.what, d); break;
     case 'setup-install': b.disabled = true; { const r = await call('setup-install', d.runs ? { id: d.id, runs: d.runs } : d.id); if (r && !r.ok && r.message) toast(r.message); } break;
     case 'setup-all': b.disabled = true; await call('setup-install-all'); break;
     case 'setup-check': S.setup = null; renderSetup(); await loadSetup(true); break;
@@ -798,6 +800,8 @@ function took(v) {
 }
 api.on('settings', (v) => { took(v); api.invoke('prefs').then(prefs); });
 api.on('google-id', () => loadYou().catch(() => {}));
+api.on('account', () => loadAcct().catch(() => {}));
+addEventListener('focus', () => { if (A.v.signedIn && !WELCOME) acctMore().catch(() => {}); }); // (back from the browser, where its ways and Macs change)
 api.on('usage', () => loadUsage().catch(() => {}));
 api.on('status', (st) => { if (st) { S.status = st; renderAgents(); renderCli(); if (S.setup) renderSetup(); } });
 api.on('ai-usage', (o) => { usedN++; if (!WELCOME) tookUsed(o); });
@@ -835,7 +839,7 @@ $('devFold').addEventListener('toggle', () => { $('devNote').hidden = $('devFold
   const g = await call('settings-get');
   S.kinds = g.kinds;
   prefs(await call('prefs'));
-  took(g.settings); loadYou().catch(() => {}); loadUsage().catch(() => {});
+  took(g.settings); loadYou().catch(() => {}); loadAcct().catch(() => {}); loadUsage().catch(() => {});
   if (!WELCOME) loadLogin().catch(() => {});
   // Its window at once, not after the AIs are looked at (seconds); not again on a reload.
   if (location.hash === '#usage') { history.replaceState(null, '', '#privacy'); usageSee().catch(() => {}); }

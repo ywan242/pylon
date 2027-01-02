@@ -131,7 +131,7 @@ function makeEmail(o) {
   const pages = new Set(); // Google's pages open out of sight
   const me = () => settings.get('email') || null;
   const who = () => me() || (o.who && o.who()) || null; // { name, address }
-  const want = () => (me() ? '' : (who() || {}).address || ''); // the account it begins with
+  const want = () => (me() ? '' : ((o.atGoogle || who)() || {}).address || ''); // the account it begins with
   const put = (s) => { state = s; T('state', s ? s.at : 'none', (s && s.message) || ''); o.changed(); };
   // others: the names of those the sign-in is shared with; once the email is signed out, those it was kept for (not one
   // the user has signed out since, on its own page).

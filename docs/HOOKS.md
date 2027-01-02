@@ -13,6 +13,7 @@ and apps used to have (src/hooks.js; the design "Hooks").
   (its watch's events, `signed_out`), or the agent itself (`done`: Keep going).
 - **If** (`--if key=value`, `key~words`): only events whose data holds.
 - **Tell me**: the words the agent gets with what happened (each event's own data, as JSON lines).
+- **For whom** (`whose`): made in a guest's turn, it's that guest's, and so are the turns it begins.
 
 A file each, in Pylon's data folder (`hooks/<workspace>/hk_<id>.json`), where agents can't write:
 only `pyl hooks` makes one, for the agent running it. Each time a hook comes, Pylon checks again that
