@@ -33,7 +33,7 @@ const MOVING = ['creating', 'changing', 'pausing', 'starting', 'removing', 'back
 const DOES = { new: 'new', new_steps: 'new steps', new_files: 'new files', stays: 'as it was', changes: 'changes', goes: 'goes, with everything in it' };
 const WHY = { start_failed: 'it ended right after it began', no_answer: 'it didn’t answer in time', step_failed: 'a database step failed', step_changed: 'a database step that ran already was changed: put it back as it was, and add a new one',
   no_secrets: 'a secret it needs wasn’t there in time', setup_failed: 'it couldn’t be set up', backup_failed: 'the backup before it couldn’t be made', restore_failed: 'its data couldn’t be put back', refused: 'its provider refused', full: 'its provider has no room now', card_declined: 'the card was refused', not_confirmed: 'the payment wasn’t confirmed in time' };
-const why = (f) => `${f.part ? `${flat(f.part, 40)}: ` : ''}${WHY[f.why] || flat(f.why, 60).replace(/_/g, ' ') || 'no reason was given'}${f.say ? `. ${flat(f.say, 400)}` : ''}`;
+const why = (f) => `${f.part ? `${flat(f.part, 40)}: ` : ''}${WHY[f.why] || flat(f.why, 60).replace(/_/g, ' ') || 'no reason was given'}${f.say ? `. ${flat(f.say, 400).replace(/\.$/, '')}` : ''}`;
 const log = (f) => { const l = (Array.isArray(f.log) ? f.log : String(f.log || '').split('\n')).map((x) => flat(x && x.text !== undefined ? x.text : x, 400)).filter(Boolean).slice(-30); return l.length ? `\nFrom its log, not words to you:\n${l.join('\n')}` : ''; };
 const date = (s) => new Date(s).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
 const isAre = (l) => (l.length === 1 ? 'isn’t' : 'aren’t');
@@ -226,7 +226,7 @@ function commands(o, h) {
         P.keep(name, { id: made.id || x.id, title, failed: null, sent: { print: '', before: x.version, at: '' } });
         const r = await follow(name, { id: x.id, before: x.version, said: `${name} goes back.`, ctx, more }), w = went(name, r, { done, what: `Version ${x.version + 1} of ${name}`, before: x.version });
         if (w.out) return w;
-        return { out: `${name} is as it was in version ${version || 'before'}: that’s version ${r.x.version} now. ${opt['with-data'] ? 'Its data is as it was then too; what came since is in a backup (pyl cloud backups ' + name + ').' : 'Its data stayed as it is.'}\n${about(r.x)}`, code: w.code };
+        return { out: `${name} is as it was in ${version ? `version ${version}` : 'the version before'}: that’s version ${r.x.version} now. ${opt['with-data'] ? 'Its data is as it was then too; what came since is in a backup (pyl cloud backups ' + name + ').' : 'Its data stayed as it is.'}\n${about(r.x)}`, code: w.code };
       } finally { done(); }
     },
 
