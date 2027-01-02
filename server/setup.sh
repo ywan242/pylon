@@ -77,9 +77,9 @@ services() {
     install -m "$(stat -c %a "$f")" "$f" "$to.new"; sync "$to.new"; mv "$to.new" "$to"
   done
   systemctl daemon-reload
-  systemctl -q enable pylon.service pylon-tend.timer pylon-look.path pylon-backup.timer
+  systemctl -q enable pylon.service pylon-tend.timer pylon-look.path pylon-keys.path pylon-backup.timer
   sync
-  systemctl start pylon-tend.timer pylon-look.path pylon-backup.timer
+  systemctl start pylon-tend.timer pylon-look.path pylon-keys.path pylon-backup.timer
 }
 
 case ${1:-all} in

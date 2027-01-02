@@ -9,8 +9,12 @@ Type=oneshot
 # The key the backup is sealed with, and the vault's, which goes in it.
 LoadCredentialEncrypted=backup-key
 LoadCredentialEncrypted=vault-key
+# The storage's, when they're not in a folder (backups.sh place). Not there: it starts without.
+LoadCredentialEncrypted=storage-key
 ExecStart=/opt/pylon/current/server/backup.sh
 # At night there may be an agent at work: it goes first.
 Nice=10
 IOSchedulingClass=idle
 TimeoutStartSec=6h
+# Where clouds hand a machine its own keys: nothing here asks there, restic neither when it has none.
+IPAddressDeny=169.254.169.254/32 fd00:ec2::254/128

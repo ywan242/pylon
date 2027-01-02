@@ -1,0 +1,9 @@
+# A device's key to the backups, left by Pylon for root (docs/SERVER-BACKUP.md).
+[Unit]
+Description=Keys to Pylon's backups, given or taken away
+
+[Path]
+PathChanged=/home/pylon/.config/Pylon/server/keys
+
+[Install]
+WantedBy=paths.target
