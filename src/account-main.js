@@ -33,7 +33,7 @@ function setUp(o) {
   toast = o.toast;
   const asks = makeAsks({ account, cloud, open, cards });
   events = new Events({ account, cloud, asks, file: file('cloud-events.json'), tell: o.wake, hears: o.hears, look: cards.look, also: () => pylons.also(), heard: (e) => { mine.heard(e); return pylons.heard(e); } });
-  mine = new Mine({ account, cloud, asks, file: file('cloud-mine.json'), tell: o.mine, title, opens, back: (r) => (r.kind === 'pylon' ? 'cloud-pylon-back' : ''), order: 'cloud-pylon-order' });
+  mine = new Mine({ account, cloud, asks, file: file('cloud-mine.json'), tell: o.mine, title, opens, back: (r) => (r.kind === 'pylon' ? 'cloud-pylon-back' : ''), order: 'cloud-pylon-order', mac: deviceName });
   const D = o.devices, kept = new Kept({ file: file('cloud-pylons.sealed'), safe: o.safe });
   const keys = new Keys({ kept, tell: o.tell, has: (id) => !!D.homeOf(id), ask: async (...a) => (await D.ask(...a)).got });
   pylons = new Pylons({ account, cloud, asks, kept, keys, tell: o.tell, toast: o.toast, listen: () => events.look(),

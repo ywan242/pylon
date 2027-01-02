@@ -73,7 +73,7 @@ function renderCloud() {
   const f = $('cloudLimit');
   if (f && f.value !== C.edit) f.value = C.edit;
 }
-// Drawn only when something changed, and never under a click or a field that's in use (its value is put back).
+// Drawn only when something changed; a field that's in use keeps its value, and a button that's pressed stays until it's let go.
 let cloudWas = '', cloudAt = false;
 function cloudTook(v) {
   const now = JSON.stringify({ ...v, at: v.down ? v.at : 0 });
@@ -85,7 +85,13 @@ function cloudTook(v) {
   cloudDraw();
   if (!cloudAt && v.known && location.hash === '#cloud' && $('cloud').offsetHeight) { cloudAt = true; goTo('cloud'); }
 }
+let cloudHeld = false, cloudLate = false;
+addEventListener('pointerdown', (e) => { cloudHeld = !!(e.target.closest && e.target.closest('#cloud')); }, true);
+addEventListener('click', () => { cloudHeld = false; }, true); // (what it does draws by itself)
+for (const k of ['pointerup', 'pointercancel', 'blur']) addEventListener(k, () => setTimeout(() => { cloudHeld = false; if (cloudLate) cloudDraw(); }), true); // (after its click)
 function cloudDraw() {
+  if (cloudHeld) { cloudLate = true; return; }
+  cloudLate = false;
   const a = document.activeElement, id = a && a.id === 'cloudLimit', at = id ? [a.selectionStart, a.selectionEnd] : null, key = a && a.closest && a.closest('#cloud') && a.dataset.what ? [a.dataset.what, a.dataset.id, a.dataset.number] : null;
   renderCloud();
   if (id && $('cloudLimit')) { $('cloudLimit').focus(); $('cloudLimit').setSelectionRange(...at); }

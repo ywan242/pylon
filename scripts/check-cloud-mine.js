@@ -29,7 +29,7 @@ function made(name, { things = [], bill = BILL, limits = LIMITS, who = 'ann', of
   w.mine = new Mine({ account: { in: () => (w.who ? { iss: 'i', sub: w.who } : null), where: () => ({ identity: 'i', payment: 'p', cloud: 'c' }), key: () => ({ jkt: 'me' }) },
     cloud: { get, change: async (at, what, c) => { w.asked.push(`change ${what}`); w.set = c; return w.page ? { page: 'https://pay/x' } : {}; } },
     asks: { open: async (r) => { w.pages.push(r.page); }, cardPage: async () => ({ page: 'https://pay/card' }) },
-    file: path.join(dir, `${name}.json`), tell: () => { w.told++; }, title: (r) => (r.kind === 'pylon' ? 'Pylon Cloud' : ''), opens: (r) => (r.kind === 'pylon' ? 'open-it' : ''), back: (r) => (r.kind === 'pylon' ? 'back-it' : ''), order: 'order-it', polls: 5, hour: 1e6 });
+    file: path.join(dir, `${name}.json`), tell: () => { w.told++; }, title: (r) => (r.kind === 'pylon' ? 'Pylon Cloud' : ''), opens: (r) => (r.kind === 'pylon' ? 'open-it' : ''), back: (r) => (r.kind === 'pylon' ? 'back-it' : ''), order: 'order-it', mac: () => 'Studio', polls: 5, hour: 1e6 });
   w.look = async () => { w.mine.changed(); await w.mine.look(); return w.mine.view(); };
   return w;
 }
@@ -97,6 +97,7 @@ const one = async (kind, more, o) => SAY.cloudThing((await made('one', { ...o, t
   const past = [{ number: 'b2', state: 'failed', charge_date: '2027-02-14', total_micros: $(57.77), tax_micros: $(4.77) }, { number: 'b0', state: 'void', charge_date: '2027-01-25', total_micros: 0 }, { number: 'b1', state: 'paid', charge_date: '2027-01-20', total_micros: $(12.31), tax_micros: 0 }];
   w = made('card', { things: [thing('server', 'shop')], bill: { ...BILL, state: 'card_failed', pause_at: '2027-02-21T00:00:00Z', next: null, past } }); v = await w.look();
   [a] = SAY.cloudAsks(v, now); assert.deepStrictEqual([a.t, a.d, a.label], ['Your card was refused', 'Everything in the cloud pauses on February 21.', 'Change card']);
+  assert.strictEqual(SAY.cloudAsks(w.mine.view(true), now)[0].d, 'Everything in the cloud pauses on February 21. Change it on Studio.'); // (from another Mac)
   assert.deepStrictEqual(SAY.cloudUnpaid(v, now), { d: 'Refused on February 14', total: '$57.77' }); assert.deepStrictEqual(v.pay.past.map((x) => x.number), ['b1']); assert.strictEqual(v.pay.unpaid.number, 'b2');
   assert.strictEqual(w.mine.needs(), 1); await w.mine.act({ do: 'card' }); assert.deepStrictEqual(w.pages, ['https://pay/card']); assert.strictEqual(w.mine.view().waits, null); assert.ok(w.mine.waits);
   w.bill = BILL; await w.mine.look(); assert.strictEqual(w.mine.waits, null); assert.strictEqual(w.mine.needs(), 0);

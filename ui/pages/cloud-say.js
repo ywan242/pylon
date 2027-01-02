@@ -45,8 +45,14 @@ function cloudThing(x, now) {
   return { id: x.id, kind: x.kind, t: x.name, d: cloudLine(x, now), state: full ? null : cloudState(x), fee: cloudFee(x.month), used: full ? Math.min(100, Math.round(x.used)) : null, back: false };
 }
 
-// What only the user can settle, on top: each { icon, t, d, act, label, id }. act: what account-cloud-do takes.
+// What only the user can settle, on top: each { icon, t, d, act, label, id }. act: what account-cloud-do takes. Seen from elsewhere
+// (v.mac: the Mac whose browser it goes on in), d says where instead of a button.
+const CLOUD_THERE = { 'Change card': 'Change it', 'Add card': 'Add one', Confirm: 'Confirm it', 'Open again': 'It goes on' };
 function cloudAsks(v, now) {
+  const l = cloudAsked(v, now);
+  return v.browser || !v.mac ? l : l.map((a) => ({ ...a, ...(a.cancel && { t: 'Finish in the browser' }), d: `${a.d ? `${a.d} ` : ''}${CLOUD_THERE[a.label] || a.label} on ${v.mac}.` }));
+}
+function cloudAsked(v, now) {
   const p = v.pay, l = [];
   if (p && p.state !== 'fine') {
     const on = p.unpaid ? cloudDay(p.unpaid.date, now) : '', stopped = p.state === 'stopped', back = p.unpaid && p.unpaid.disputed;

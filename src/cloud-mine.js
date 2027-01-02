@@ -15,7 +15,7 @@ const UNPAID = ['failed', 'disputed'];
 const FIRST = ['pylon', 'project'], place = (r) => (r.state === 'copy' ? 9 : FIRST.includes(r.kind) ? FIRST.indexOf(r.kind) : 5); // (a Pylon, the projects, the rest; what was removed last)
 
 class Mine {
-  // o: { account, cloud, asks: cloud-asks.js's, file: who bought something before, tell(): look again, title(r): its name here ('' none), opens(r), back(r), order: the commands that open its page, bring it back ('' none) and order a Pylon, polls, hour: ms (tests) }
+  // o: { account, cloud, asks: cloud-asks.js's, file: who bought something before, tell(): look again, title(r): its name here ('' none), opens(r), back(r), order: the commands that open its page, bring it back ('' none) and order a Pylon, mac(): this Mac's name, polls, hour: ms (tests) }
   constructor(o) {
     this.o = o; this.bought = KEEP.readJson(o.file, {}, (v) => !!v && typeof v === 'object' && !Array.isArray(v));
     this.me = ''; this.looking = null; this.next = null; this.timer = null; this.waits = null; this.clear();
@@ -107,7 +107,7 @@ class Mine {
     if (!this.who()) return { on: false };
     if (Date.now() - this.tried > FRESH && !this.looking) this.look();
     const b = this.bill, l = b && this.limitHere(), unpaid = b && b.state !== 'fine' ? (b.past || []).filter((x) => UNPAID.includes(x.state)) : [], w = this.waits;
-    return { on: true, browser: !there, known: this.at > 0, at: this.at, down: this.down, offer: this.offer && { month: this.offer.tiers[0].month_micros, opens: this.o.order },
+    return { on: true, browser: !there, mac: there ? this.o.mac() : '', known: this.at > 0, at: this.at, down: this.down, offer: this.offer && { month: this.offer.tiers[0].month_micros, opens: this.o.order },
       things: [...this.things].sort((a, b) => place(a) - place(b)).map((r) => this.row(r)),
       pay: b && { state: b.state, pauseAt: b.pause_at || '', confirm: !!b.confirm || this.things.some((r) => r.confirm), card: b.card ? { last4: b.card.last4, brand: b.card.brand || '' } : null, pretend: b.money === 'pretend', next: b.next && b.next.total_micros > 0 ? b.next : null,
         unpaid: unpaid.length ? { number: unpaid[0].number, date: unpaid[0].charge_date, total: unpaid.reduce((n, x) => n + x.total_micros, 0), disputed: unpaid[0].state === 'disputed' } : null,
