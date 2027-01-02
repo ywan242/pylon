@@ -7,7 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFile, spawn } = require('child_process');
-const { logUrls } = require('./log-urls');
+const { logLine } = require('./report');
 const KEEP = require('./keep');
 const PACKAGES = require('./packages');
 
@@ -105,7 +105,7 @@ function makeImprove(o) {
   const gitDir = () => path.join(ROOT, '.git');
 
   /* ---------- The test copy ---------- */
-  const log = (s) => { for (const l of String(s).split('\n')) if (l.trim()) T.logs.push(logUrls(l)); if (T.logs.length > 600) T.logs.splice(0, T.logs.length - 600); };
+  const log = (s) => { for (const l of String(s).split('\n')) if (l.trim()) T.logs.push(logLine(l)); if (T.logs.length > 600) T.logs.splice(0, T.logs.length - 600); };
   async function json(p) { const r = await fetch(`http://127.0.0.1:${T.port}${p}`); return r.json(); }
   async function targets() { return (await json('/json')).filter((t) => t.type === 'page'); }
   // agents: how many real ones may work at once in it (src/crowd.js); not said: as before, in a restart, else its own number.

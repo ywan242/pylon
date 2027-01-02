@@ -47,6 +47,7 @@ class Log {
 
 // Without keys, passwords, what an address carries, and the home folder's name. Rather too much gone than too little.
 const NAMED = String.raw`(?:pass(?:word|wd|phrase|code)?|pwd|secret|token|api[-_ ]?key|access[-_ ]?key|private[-_ ]?key|credential|authorization|cookie)[\w.-]{0,40}`;
+const HOST_ONLY = /\b(https?:\/\/)([^\s/?#"'<>]{1,200})[^\s"'<>]*/g;
 const RULES = [
   [/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g, '(a private key)'],
   [/\b(authorization|(?:set-)?cookie)(\\?["']?\s*[:=]).*/gi, '$1$2 (hidden)'], // all of its line
@@ -62,13 +63,13 @@ const RULES = [
   [/\b(bearer|basic)\s+\S{8,}/gi, '$1 (hidden)'],
   [/\b(mysql\w*|sshpass|curl|wget|psql|redis-cli)\b[^\n]{0,400}?\s-[a-zA-Z]*[puUa][^\n]*/g, '$1 (its arguments hidden)'],
   [/\b([a-z][a-z0-9+.-]{1,20}:\/\/)[^\s/@"']{1,200}@/gi, '$1'],
-  [/\b(https?:\/\/)([^\s/?#"'<>]{1,200})[^\s"'<>]*/g, '$1$2/…'], // only whose address it is
+  [HOST_ONLY, '$1$2/…'],
   [/\bxapp-\S+|\b\d{6,}:[A-Za-z0-9_-]{25,}/g, '(a key)'],
   [/\b(?=[A-Za-z0-9+/_-]*\d)(?=[A-Za-z0-9+/_-]*[A-Za-z])[A-Za-z0-9+/_-]{32,}={0,2}/g, (m) => (m.includes('/') && !/[A-Za-z0-9+_-]{32,}/.test(m) ? m : '(a long code)')],
 ];
-function clean(s) {
+function clean(s, keepPath = false) {
   let t = String(s === undefined || s === null ? '' : s).replace(KEYLIKE, '(a key)');
-  for (const [re, by] of RULES) t = t.replace(re, by);
+  for (const [re, by] of RULES) if (!keepPath || re !== HOST_ONLY) t = t.replace(re, by);
   return t.split(os.homedir()).join('~');
 }
 
@@ -151,4 +152,7 @@ async function report(o) {
   return out.join('\n');
 }
 
-module.exports = { Log, clean, shape, wrong, failures, report };
+// Local diagnostics keep useful routes. Reports shared with another Mac keep only the host.
+const logLine = (text) => clean(logUrls(text), true);
+
+module.exports = { Log, clean, logLine, shape, wrong, failures, report };
