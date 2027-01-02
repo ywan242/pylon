@@ -22,7 +22,7 @@ try {
   // The person's own: kept as they are, and what they run from elsewhere is closed with them.
   put('.nvm/nvm.sh', '# nvm\n'); put('.cargo/env', '# cargo\n'); put('elsewhere.sh', '# not run\n'); put('.git-work', '[user]\n'); put('.hooks/pre-commit', '');
   put('.bashrc', 'export NVM_DIR="$HOME/.nvm"\n[ -s "$NVM_DIR/nvm.sh" ] && \\. "$NVM_DIR/nvm.sh"\n. "$HOME/.cargo/env"\n# . ~/gone.sh\n: ~/elsewhere.sh\n');
-  put('.gitconfig', '[include]\n  path = .git-work\n[core]\n  hooksPath = ~/.hooks\n'); put('.profile', 'GREETED=yes\n');
+  put('.gitconfig', '[include]\n  path = .git-work\n[core]\n  hooksPath = ~/.hooks\n'); put('.profile', 'GREETED=yes\n'); put('.zcompdump-here-5.9', '# mine\n');
   as('linux', () => HOME.onPath(`${home}/.tools/bin:/usr/bin:${home}/.local/bin`));
   // Off Linux nothing is made in the account's own home folder, and closed() still says what's there. (Never tried on the real
   // one: the made-up one is said to be the account's.)
@@ -41,6 +41,7 @@ try {
   for (const n of ['.local/lib', '.local/bin', 'bin', '.npmrc', '.curlrc', '.tools/bin', '.local', 'elsewhere.sh']) ok(!there.includes(at(n)), `on a Mac ${n} is closed`);
   const l = as('linux', () => HOME.closed());
   for (const n of ['.bashrc', '.bash_profile', '.profile', '.gitconfig', '.config/git', '.local/bin', 'bin', '.tools/bin', '.claude/settings.json', '.codex/config.toml', '.nvm/nvm.sh', '.cargo/env', '.git-work', '.hooks']) ok(l.includes(at(n)), `${n} isn’t closed`);
+  if (fs.existsSync('/bin/zsh') || fs.existsSync('/usr/bin/zsh')) for (const n of ['.zshrc', '.zshenv.zwc', '.zshrc.zwc', '.zlogout.zwc', '.zcompdump', '.zcompdump.zwc', '.zcompdump-here-5.9']) ok(l.includes(at(n)), `${n} isn’t closed`);
   ok(l.includes(at('.local/lib')), 'Python’s packages aren’t closed: what’s put there runs in a tile');
   for (const n of ['elsewhere.sh', '.config', '.local', '.cache', '.claude', '.codex', '.npm', '.nvm']) ok(!l.includes(at(n)), `${n} is closed, and nothing obeys it`);
   ok(as('linux', () => HOME.LIST()).every((x) => x.at && x.why && 'make' in x), 'one on the list has no reason, or doesn’t say what’s made of it');
@@ -49,6 +50,16 @@ try {
   // What was made changes nothing: a login still reads .profile, git and the shell start as before.
   const sh = spawnSync('/bin/bash', ['-lc', 'echo "$GREETED"; git config --global --list >/dev/null && echo git'], { env: { HOME: home, PATH: '/usr/bin:/bin' }, encoding: 'utf8' });
   ok(sh.stdout === 'yes\ngit\n' && !sh.stderr, `a login with what was made says: ${sh.stdout}${sh.stderr}`);
+  // zsh: one planted under these names runs, one made by Pylon doesn't, and the person's own runs as before, their completions too.
+  const zsh = ['/bin/zsh', '/usr/bin/zsh'].find((f) => fs.existsSync(f));
+  if (zsh) {
+    const Z = ['.zshenv', '.zprofile', '.zshrc', '.zlogin', '.zlogout'], h = path.join(root, 'zsh'), z = (...a) => { const x = spawnSync(zsh, a, { env: { HOME: h, PATH: '/usr/bin:/bin', TERM: 'dumb' }, encoding: 'utf8', cwd: h }); return (x.stdout + x.stderr).trim().split(/\s+/).join(' '); }, made = () => { process.env.HOME = h; try { as('linux', () => HOME.closed()); } finally { process.env.HOME = home; } };
+    const fresh = () => { fs.rmSync(h, { recursive: true, force: true }); fs.mkdirSync(path.join(h, 'x'), { recursive: true }); for (const n of Z) { fs.writeFileSync(path.join(h, n), `echo mine${n}\n`); fs.utimesSync(path.join(h, n), 1e9, 1e9); } }, mine = Z.map((n) => 'mine' + n).join(' '), start = () => z('-lic', 'exit');
+    fresh(); for (const n of Z) { fs.writeFileSync(path.join(h, 'x', n), 'echo PLANTED\n'); z('-fc', `zcompile x/${n} && cp x/${n}.zwc .`); } ok(start() === Z.map(() => 'PLANTED').join(' '), `zsh doesn’t run a planted .zwc, so this check shows nothing: ${start()}`);
+    fresh(); made(); ok(Z.every((n) => fs.existsSync(path.join(h, n + '.zwc'))) && start() === mine, `with the .zwc made, zsh says: ${start()}`);
+    for (const n of Z) fs.rmSync(path.join(h, n)); made(); ok(start() === '', `in a home folder with nothing, zsh says: ${start()}`);
+    for (const how of ['compinit -u', 'compinit -C']) { fresh(); made(); const f = path.join(h, '.zcompdump'), did = z('-fic', `autoload -U compinit; ${how}; print $(( $#_comps > 500 ))`); ok(did === '1' && /^#files/.test(fs.readFileSync(f, 'utf8')), `with .zcompdump made, ${how} says: ${did}`); }
+  }
   if (LINUX) {
     ok(/~\/\.bashrc is closed.*```sh/.test(HOME.shutWrite('echo x >> ~/.bashrc')) && HOME.shutWrite(`tee -a "$HOME/.gitconfig"`) && !HOME.shutWrite('cat ~/.bashrc > ~/copy'), 'what it says of a command about to write');
     ok(/~\/\.gitconfig is closed/.test(HOME.shutCommand('git config --global a.b c', `error: could not write config file ${home}/.gitconfig: Device or resource busy`)) && !HOME.shutCommand('cat ~/.bashrc; ls /root', 'done') && !HOME.shutCommand('ls /root', 'Permission denied'), 'what it says of a command that was refused');

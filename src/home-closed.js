@@ -40,10 +40,11 @@ const ALL = () => [
   ...list(['.profile', '.bashrc', '.bash_logout', '.bash_aliases', '.bash_completion', '.config/bash_completion'], SHELL, sh()),
   ...only(SERVER, list(['.local/share/bash-completion'], SHELL, DIR)), // (run at a Tab, not at the start)
   { at: '.inputrc', why: 'the shell obeys it: what a key types', make: sh('$include /etc/inputrc\n') },
-  ...(mac() || has('/bin/zsh', '/usr/bin/zsh') ? list(ZSH, SHELL, sh()) : []),
-  // zsh runs .zshrc.zwc (made by zcompile) in place of .zshrc, also when there's no .zshrc. And what it keeps of its completions.
+  // zsh runs .zshrc.zwc (made by zcompile) in place of .zshrc, also when there's no .zshrc; one that isn't compiled it passes over (run).
+  // And what it keeps of its completions: compinit makes a made one anew, and has it do so where it takes it unread (compinit -C).
+  ...(mac() || has('/bin/zsh', '/usr/bin/zsh') ? [...list([...ZSH, ...ZSH.map((n) => n + '.zwc'), '.zcompdump.zwc'], SHELL, sh()), { at: '.zcompdump', why: SHELL, make: sh('compinit -u -d "$_comp_dumpfile"\n') }] : []),
   // Terminal has the shell run what it kept of the window (/etc/zshrc_Apple_Terminal).
-  ...only(MAC, list([...ZSH.map((n) => n + '.zwc'), '.zcompdump', '.zcompdump.zwc', '.zsh_sessions', '.bash_sessions'], SHELL)),
+  ...only(MAC, list(['.zsh_sessions', '.bash_sessions'], SHELL)),
   ...only(MAC, list(['Library/LaunchAgents'], 'macOS starts the programs named there')),
   ...(mac() || has('/usr/bin/fish', '/usr/local/bin/fish') ? list(['.config/fish'], SHELL, DIR) : []),
   // A login as Pylon's user starts that user's services, with these (run: both do).
@@ -108,6 +109,8 @@ function named() {
     const w = m[2].replace(/^"(.*)"$/, '$1'), p = told(/^[~/]/.test(w) ? w : path.join(path.dirname(git[i]), w));
     if (p && inHome(p) && (mac() || kind(p)) && !out.has(p)) { out.add(p); if (/^path$/i.test(m[1])) git.push(p); }
   }
+  // (oh-my-zsh's name for .zcompdump has the machine's in it.)
+  if (!mac()) try { for (const n of fs.readdirSync(home())) if (/^\.zcompdump-/.test(n)) out.add(at(n)); } catch (e) { /* not there */ }
   return [...out];
 }
 // The PATH the login shell gave (claude.js says it): its folders in the home folder, with what npm puts beside them.
