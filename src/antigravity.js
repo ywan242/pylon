@@ -204,7 +204,7 @@ class AntigravityRunner extends Base {
         const tail = S.err.trim().split('\n').filter((l) => l.trim()).slice(-6).join('\n');
         this.emit('item', { kind: 'note', tone: 'error', text: explainAgy(tail) || `Antigravity stopped without an answer (exit ${code}).` });
       }
-      if (!this.stopped && !S.finished && S.answered) this.emit('item', { kind: 'done', ms: Date.now() - started });
+      if (!this.stopped && !this.cut && !S.finished && S.answered) this.emit('item', { kind: 'done', ms: Date.now() - started });
       this.emit('item', { kind: 'end', ms: Date.now() - started });
     });
   }

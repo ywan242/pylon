@@ -12,8 +12,10 @@ const { spawn } = require('child_process');
 const STEPS = new Set(['tool', 'text', 'compact']);
 class Runner extends EventEmitter {
   // hold(cmd, args, options): starts it so that it outlives Pylon; without, it ends with Pylon.
-  constructor() { super(); this.proc = null; this.starting = false; this.stopped = false; this.hold = null; this.past = false; this.catching = false; }
+  constructor() { super(); this.proc = null; this.starting = false; this.stopped = false; this.hold = null; this.past = false; this.catching = false; this.cut = false; }
   emit(what, it, ...more) {
+    // (cut: the computer ended it, as it restarted. What it says of that is no trouble of its own: wireTask has it go on.)
+    if (this.cut && what === 'item' && it && ((it.kind === 'note' && it.tone === 'error') || (it.kind === 'done' && it.isError))) return false;
     if (what === 'item' && it && this.lineAt && !it.k) {
       it.k = `${this.proc && this.proc.run ? this.proc.run : ''}.${this.lineAt}.${this.lineN++}`;
       if (STEPS.has(it.kind)) it.nth = this.stepN++; // (read again, a line may say less than it did: a count of tokens, say)
@@ -24,7 +26,7 @@ class Runner extends EventEmitter {
   // It was at work when Pylon went, and is still, or ended meanwhile. upTo: how far what it said was done with.
   again(proc, upTo) {
     const was = proc.told();
-    Object.assign(this, { stopped: was.stopped, goesOn: was.on, catching: true, upTo: upTo || 0 });
+    Object.assign(this, { stopped: was.stopped, goesOn: was.on, catching: true, cut: !!proc.cut, upTo: upTo || 0 });
     this.began(proc);
     proc.once('caught', () => { this.past = this.catching = false; super.emit('caught'); });
     this.wire(proc, proc.meta.at || Date.now());
@@ -58,7 +60,7 @@ class Runner extends EventEmitter {
   async run(prompt, opts) {
     if (this.busy) return;
     this.starting = true;
-    this.stopped = false; this.goesOn = false;
+    this.stopped = false; this.goesOn = false; this.cut = false;
     // ready: what has to be done before it starts (a copy of the project's code); what it says goes before the message.
     try { const { ready, ...o } = opts || {}; if (ready) prompt = (await ready()) + prompt; await this.launch(prompt, o); } catch (e) { if (this.starting) this.fail(`It couldn’t start: ${e.message}`); else throw e; }
   }

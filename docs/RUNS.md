@@ -18,6 +18,9 @@ files in `<Pylon's data>/runs/<run>/`; the top of `holder.js` lists them. There 
 A holder ends its program by itself when its folder is gone, when no Pylon has been there for 24 hours, or when a Pylon
 answers that doesn't take it up within 5 seconds (one from before holders, after an undo).
 
+When the computer restarts, holder and program are told to end (SIGTERM). The holder writes that down, and Pylon takes such an
+agent for cut off, not for an AI that crashed: it goes on by itself, as after a power cut. `scripts/check-cut.js` goes through it.
+
 ## Coming back (`takeUp` in `src/run-main.js`)
 
 The whole `out.log` is read again through the same runner (`src/runner.js`, `again` and `lines`). Up to `task.runAt`, how

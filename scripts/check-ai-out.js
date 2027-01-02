@@ -152,6 +152,16 @@ async function mac() {
   await wait(100); assert.deepEqual([noted.length, pinged.length, runs.Travel, fs.existsSync(path.join(dir, 'ai-out.json'))], [0, 0, 1, false]);
   AI.says = ''; AI.signedIn = true; A.aiLook('claude'); await until(() => conns.task('Travel').status === 'done', 'goes on'); assert.equal(runs.Travel, 2);
 }
-(there === 'linux' ? server() : mac()).then(() => { console.log(`An AI that's signed out, ${there === 'linux' ? 'on a server' : 'on a Mac'}: all right.`); process.exit(0); }, (e) => { console.error(e); process.exit(1); })
+// Several wait: the rest go at the first one's answer, not at the end of its turn. After a crash they wait for that end.
+async function first() {
+  for (const [kind, n] of [['offline', 1], ['limit', 1], ['crash', 0]]) {
+    anew(); for (const id of ['Travel', 'Orders', 'News']) { job(id, { status: 'waits', slow: id === 'Travel' }); A.aiHit('claude', { kind }, id, ''); }
+    A.aiTry('claude'); assert.deepEqual([runs.Travel, runs.Orders, runs.News], [1, undefined, undefined], kind);
+    A.aiAnswers('claude', 'Orders'); assert.equal(runs.Orders, undefined, 'another agent’s step says nothing');
+    A.aiAnswers('claude', 'Travel'); assert.deepEqual([runs.Travel, runs.Orders || 0, runs.News || 0], [1, n, n], kind);
+    runners.get('Travel').end(); await until(() => TASKS.every((t) => t.status === 'done'), 'all done'); assert.deepEqual([runs.Travel, runs.Orders, runs.News], [1, 1, 1], kind);
+  }
+}
+(there === 'linux' ? server() : mac()).then(first).then(() => { console.log(`An AI that's signed out, ${there === 'linux' ? 'on a server' : 'on a Mac'}: all right.`); process.exit(0); }, (e) => { console.error(e); process.exit(1); })
   .finally(() => { /* exits above */ });
 process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));

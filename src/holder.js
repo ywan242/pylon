@@ -271,13 +271,20 @@ class Runs {
     endGroup(pid);
     return '';
   }
-  ended(run) {
+  ended(run) { // how it ended, as its holder's last line says; null: it hasn't
     const f = path.join(this.dir, run, 'out.log');
-    try { const fd = fs.openSync(f, 'r'); try { const n = fs.fstatSync(fd).size, b = Buffer.alloc(Math.min(n, 4096)); fs.readSync(fd, b, 0, b.length, n - b.length); return b.toString('utf8').includes('\n' + EXIT(run)); } finally { fs.closeSync(fd); } } catch (e) { return false; }
+    let s = '';
+    try { const fd = fs.openSync(f, 'r'); try { const n = fs.fstatSync(fd).size, b = Buffer.alloc(Math.min(n, 4096)); fs.readSync(fd, b, 0, b.length, n - b.length); s = b.toString('utf8'); } finally { fs.closeSync(fd); } } catch (e) { return null; }
+    const i = s.lastIndexOf('\n' + EXIT(run));
+    if (i < 0) return null;
+    try { return JSON.parse(s.slice(i + 1).split('\n')[0]); } catch (e) { return {}; }
   }
+  // The computer ended it, as it restarted or shut down: it, its holder or both were told to end, and not by Pylon.
+  cut(run) { const x = this.ended(run); return !!x && (/^the holder got /.test(x.why) || (!x.why && (x.signal === 'SIGTERM' || x.code === 143))); }
   take(run) { // again, after a restart
     const h = new Held(this, run, this.meta(run), true);
     h.pid = this.pidOf(run);
+    h.cut = this.cut(run);
     h.tell({ here: process.pid });
     return h;
   }

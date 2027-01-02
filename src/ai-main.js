@@ -274,8 +274,8 @@ function subagentEnv(agent) {
    out, its command gone, its limit used up, no internet, or it crashed. A task that hit it waits
    (status 'waits') instead of failing; a message to an agent on it waits in its queue; and once it's
    over every one goes on by itself: at the limit's reset (or once its numbers say it's lifted), after a wait when offline, when the
-   sign-in or install is done (looked at every 20 s), or Try now. One task goes first; when its turn
-   works, the rest follow. A crash is tried again once by itself before it's shown. */
+   sign-in or install is done (looked at every 20 s), or Try now. One task goes first; when its AI
+   answers, the rest follow. A crash is tried again once by itself before it's shown. */
 const AI_NAME = { claude: 'Claude', codex: 'ChatGPT', antigravity: 'Gemini' };
 const aiTrouble = new Map(); // agent → { kind, until, counted: until is from its numbers, tries, since, tasks: Map(task id → 'turn' | 'queue'), probe, timer }
 const aiShown = (t) => (OUT.asks(t) ? OUT.sure(t) : !((t.kind === 'crash' && t.tries < 2) || (t.kind === 'offline' && Date.now() - t.since < 30000)));
@@ -369,7 +369,7 @@ async function aiLook(agent) {
   if (aiTrouble.get(agent) !== t) return;
   if (ok) aiTry(agent); else aiSchedule(agent);
 }
-// One waiting task goes first; the rest when its turn works. Only queued messages: they go.
+// One waiting task goes first; the rest when its AI answers. Only queued messages: they go.
 function aiTry(agent) {
   const t = aiTrouble.get(agent);
   if (!t) return false;
@@ -384,6 +384,9 @@ function aiTry(agent) {
   if (OUT.asks(t) && aiTrouble.get(agent) === t) aiSchedule(agent); // (stopped, or ended some other way: the next one goes)
   return true;
 }
+// The one that went first did a step: its AI answers, so the rest needn't wait for the end of its turn, which can be hours.
+// (Not after a crash: one that always crashes after a step would be tried for ever.)
+function aiAnswers(agent, id) { const t = aiTrouble.get(agent); if (t && t.probe === id && t.kind !== 'crash') aiClear(agent); }
 // Over: every task that waited goes on.
 function aiClear(agent) {
   const t = aiTrouble.get(agent);
@@ -422,5 +425,5 @@ function aiGo(id, k) {
 
 module.exports = { take,
   agentName, friendly, onToolCall, claudeDefaultModel, updateAgents, agentOptions, agyModelsNow, testAuthNow, setTestAuth,
-  agentStatus, signedHere, installed, onSignInOpen, onSignInDone, subagentEnv, AI_NAME, aiTrouble, aiView, aiNeeds, aiKey, aiOf, aiHit, aiUntil, aiLook, aiTry, aiClear, aiPaused,
+  agentStatus, signedHere, installed, onSignInOpen, onSignInDone, subagentEnv, AI_NAME, aiTrouble, aiView, aiNeeds, aiKey, aiOf, aiHit, aiUntil, aiLook, aiTry, aiAnswers, aiClear, aiPaused,
   aiResume };
