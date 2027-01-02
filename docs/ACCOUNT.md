@@ -29,6 +29,7 @@ this Mac), empty in the code: an agent on Pylon's project sets one with `pyl pyl
   so a copied one opens nothing elsewhere. The first one, at signing in, is for Identity itself. The renewal token goes only to the address that gave it.
 - The seller's calls (`/seller…` at each service, only to look) take a pass of another kind (`scope=seller`), kept apart from the ordinary one. Only an app
   made in this Pylon gets answers from them (`ctx.seller`, docs/APPS.md): no agent's command does by itself, and no app sees the pass.
+  Once somebody else has had an agent at work here, such an app needs the user's yes, and another when its files changed (src/app-seller.js).
 - An agent gets none of them, nor the address of a page that's only for a person: it says that the page is open in the browser.
 
 ## Signing in
