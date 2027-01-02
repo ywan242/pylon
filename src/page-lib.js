@@ -29,7 +29,7 @@ function lib() {
   };
   const q = (s) => '"' + s.replace(/"/g, '\\"') + '"';
   // Up and through the page as it's drawn: out of a web component's shadow to the element holding it.
-  const up = (n) => n.parentElement || (n.getRootNode && n.getRootNode().host) || null;
+  const up = (n) => n.assignedSlot || n.parentElement || (n.getRootNode && n.getRootNode().host) || null;
   const within = (el, n) => { for (; n; n = up(n)) if (n === el) return true; return false; };
   // The innermost element at a point of el's own document (a component's inside too).
   const topAt = (el, px, py) => {
@@ -394,9 +394,32 @@ function lib() {
   const CTL = 'button,a[href],input,select,textarea,label,[role],[tabindex],[onclick],[jsaction],[title],[aria-label],[data-tooltip]';
   // (A web component's own inside is the component, not something apart from it.)
   function apart(el, n) { for (; n && n !== el; n = up(n)) { if (n.getRootNode().host === el) return false; if (n.matches && n.matches(CTL)) return true; } return false; }
+  // Use the same ownership check when aiming, just before pressing and on the event itself.
+  function owns(el, hit) {
+    if (within(el, hit)) return !apart(el, hit);
+    for (const label of el.labels || []) if (within(label, hit)) return !apart(label, hit);
+    // Some controls put the visible caption in a separate layer over the button.
+    // Accept only passive content in a tight wrapper, never a second action or a popup.
+    const box = up(el);
+    if (!box || box === el.ownerDocument.body || !within(box, hit) || hit === box) return false;
+    const b = el.getBoundingClientRect(), w = box.getBoundingClientRect();
+    if (!w.width || !w.height || w.width > b.width + 32 || w.height > b.height + 32 || b.width > 520 || b.height > 120) return false;
+    let layer = hit;
+    for (let n = hit; n !== box; n = up(n)) {
+      if (n.matches(CONTROL + ',label,dialog,[role],[tabindex],[popover],[contenteditable],[jsaction]') ||
+          /^(fixed|sticky)$/.test(getComputedStyle(n).position)) return false;
+      layer = n;
+    }
+    const r = layer.getBoundingClientRect();
+    if (r.left < b.left - 2 || r.top < b.top - 2 || r.right > b.right + 2 || r.bottom > b.bottom + 2) return false;
+    const role = roleOf(el, getComputedStyle(el));
+    if (!['button', 'clickable', 'link'].includes(role)) return false;
+    const words = clip(layer.innerText || layer.textContent, 121);
+    return !!words && words === nameOf(el, role);
+  }
   function ownAt(el, px, py) {
     const top = topAt(el, px, py);
-    return !!top && within(el, top) && !apart(el, top);
+    return !!top && owns(el, top);
   }
   // Places to click an element, best first: on its own text (the widest runs), then across it.
   function spots(el, b) {
@@ -462,7 +485,7 @@ function lib() {
     if (sp.length) { x = sp[0][0]; y = sp[0][1]; }
     let covered = '';
     const top = topAt(el, x, y);
-    if (top && !within(el, top) && !within(top, el) && !Array.from(self.labels || []).some((l) => within(l, top))) covered = coverOf(top, el);
+    if (top && !owns(el, top) && !within(top, el)) covered = coverOf(top, el);
     covered = covered || overAt(el, x, y);
     const o = offset(el);
     return { x: Math.round(x + o.x), y: Math.round(y + o.y), desc: describe(self), covered };
@@ -567,17 +590,11 @@ function lib() {
     const is = stillIs(el, sig, true);
     if (is) return is;
     const h = handle(el), o = offset(el), win = el.ownerDocument.defaultView;
-    let over = null;
-    if (!ownAt(h, x - o.x, y - o.y) || overAt(h, x - o.x, y - o.y)) {
-      if (!covered) return 'moved';
-      over = win === window ? topAt(h, x, y) : null;
-      if (!over) return 'covered';
-      for (let n = over; n && !within(n, el); n = up(n)) if (n.matches(CONTROL) && !Array.from(el.labels || []).some((l) => within(l, n))) return 'covered';
-    }
+    if (!ownAt(h, x - o.x, y - o.y) || overAt(h, x - o.x, y - o.y)) return covered ? 'covered' : 'moved';
     let down = false; // it was on it when pressed: what the page does from there on is its own
     const f = (e) => {
       if (down && armed && !armed.stopped) return;
-      const hit = e.composedPath()[0], on = hit && hit.nodeType === 1 && (over ? within(over, hit) : within(h, hit) && !apart(h, hit));
+      const hit = e.composedPath()[0], on = hit && hit.nodeType === 1 && owns(h, hit);
       if (on && !(armed && armed.stopped) && stillIs(el, sig, true) !== 'other') down = true; else stop(e);
     };
     hold(win === window ? [[window, f]] : [[win, f], [window, stop]]);

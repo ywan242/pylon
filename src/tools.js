@@ -231,7 +231,8 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
       if (!t.wc.isDestroyed()) { off = await page(t, `__cb.disarm(${JSON.stringify(a.ref)})`).catch(() => false); if (inner) off = await pageMain(t, '__cb.disarm()').catch(() => false) || off; }
     }
     if (off) throw stopped();
-    return p;
+    // arm accepted this press even if a previous cover disappeared on hover.
+    return Object.assign({}, p, { covered: '' });
   }
   // What Enter (or Space) presses can change too: the control seen before (a.asked), or one a.mayPress lets through.
   async function presses(t, a, moved) {
