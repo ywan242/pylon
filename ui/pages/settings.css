@@ -31,7 +31,7 @@ section h2, .ui-section-head h2 { margin: 0; font-size: var(--t-sm); line-height
 .gsg { flex: none; width: 18px; height: 18px; background: url(google.png) center/contain no-repeat; }
 .ui-button .gsg { width: 16px; height: 16px; }
 /* The Pylon account: an address, its code, its Macs. */
-.row .ico, #you .dvi { flex: none; color: var(--text-dim); } .row > .in { flex: none; width: 18px; }
+.row .ico, #you .dvi { flex: none; color: var(--text-dim); } .row .okm { color: var(--ok); } .row > .in { flex: none; width: 18px; }
 #you .r, #welcome .r { flex-wrap: nowrap; } .row .d .bad { color: var(--bad); }
 .row .r > #acctMail { width: 176px; } .mailrow.has .r > #acctMail { width: 162px; }
 .row .r > .ui-field.code { width: auto; min-width: 96px; field-sizing: content; text-align: center; font-variant-numeric: tabular-nums; } .ui-field.code.error { border-color: var(--bad); }

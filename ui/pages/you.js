@@ -24,7 +24,7 @@ function youRow(first) {
 }
 // On the first page: optional, Start never waits for it.
 function youFirst() {
-  if (A.v.on) return head('You') + `<div class="group">${acctRows(true)}</div>` + acctNote();
+  if (A.v.on) return head('You') + `<div class="group">${acctRows()}</div>` + acctNote();
   const r = youRow(true);
   return r && head('You') + `<div class="group">${r}</div>` + (S.google && S.google.on ? '' : note('Optional. ' + YOU_USE));
 }
