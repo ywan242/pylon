@@ -222,7 +222,8 @@ class ProjectJobs {
     else if (j.paused) note.push(`Paused until the user says go. Once they do: pyl agents jobs "${j.name}" --go.`);
     if (j.state === 'done' && !j.done && j.open.length) j.state = 'open';
     this.now_();
-    return { job: said(j, j.n), words: ' ' + note.join(' '), branch, begins: fresh && !j.auto };
+    // (given: a job its sender named, and the first word of it between the two: src/jobs.js)
+    return { job: Object.assign(said(j, j.n), asks && by === 'name' && !want.done && !want.paused ? { given: true } : {}), words: ' ' + note.join(' '), branch, begins: fresh && !j.auto };
   }
   // On disk with the message itself; the list hears of it a moment later.
   now_() { this.o.save(this.items); this.dirty = true; this.o.later(); }
@@ -300,7 +301,7 @@ class ProjectJobs {
   }
   // What the messages in the conversations say of it, as it is now.
   label(j, was = j.id, more = 0, only = null) {
-    this.o.mark(Object.keys(j.names), (m) => (m.id === was && (!only || only.has(m.n)) ? said(j, m.n ? m.n + more : m.n) : m));
+    this.o.mark(Object.keys(j.names), (m) => (m.id === was && (!only || only.has(m.n)) ? Object.assign({}, m, said(j, m.n ? m.n + more : m.n)) : m));
     this.moved(j.project);
   }
   // b goes into a: its messages, who's on it, what's asked and its time. Its name still finds it, and --new takes it out again.
