@@ -6,7 +6,9 @@ const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
 const { DatabaseSync } = require('node:sqlite');
+const JSZip = require('jszip');
 const { Files } = require('../src/files');
+const ROOM = require('../src/files-room');
 const { Projects } = require('../src/projects');
 
 const problems = [], ok = (v, what) => { if (!v) problems.push(what); };
@@ -115,6 +117,23 @@ if (process.argv[2]) { new Files(process.argv[2], {}); setInterval(() => {}, 100
     const p = P.add('w', 'Shop'), put = await P.put(p.id, [`${T}/from/Prices.txt`], 't1').catch((e) => e.message), R = P.store(p.id);
     ok(put === 1 && found(R, 'papaya') === 'Prices.txt' && R.count() === 1, `An agent can’t add to a project’s Resources: ${put}`);
     R.close();
+
+    // Too much for the memory of a small server: known by its name only, whatever it says of its size; what fits is read.
+    const big = at('big'), mem = os.totalmem, all = ROOM.room();
+    os.totalmem = () => 1 << 30; // (85 MB for a file with what it unpacks to)
+    const small = ROOM.room(); os.totalmem = mem;
+    const pack = async (name, parts) => { const z = new JSZip(); for (const [k, v] of Object.entries(parts)) z.file(k, v); const b = await z.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }); fs.writeFileSync(path.join(big, name), b); return b; };
+    const slide = { 'ppt/slides/slide1.xml': '<a:t>lemon</a:t>' }, zeros = Buffer.alloc(100e6);
+    const lie = await pack('packed.pptx', { ...slide, 'ppt/slides/slide2.xml': zeros });
+    for (let i = lie.indexOf('PK\x01\x02', 0, 'latin1'); i >= 0; i = lie.indexOf('PK\x01\x02', i + 4, 'latin1')) lie.writeUInt32LE(9, i + 24);
+    fs.writeFileSync(`${big}/lying.pptx`, lie); fs.writeFileSync(`${big}/broken.pptx`, lie.subarray(0, lie.length - 30));
+    await pack('photos.pptx', { ...slide, 'ppt/media/a.jpg': zeros }); await pack('zeros.xlsx', { 'xl/media/a.bin': zeros });
+    const fits = {}; for (const x of fs.readdirSync(big)) fits[x] = await ROOM.fits(`${big}/${x}`, path.extname(x).slice(1), small);
+    ok(Object.keys(fits).filter((x) => fits[x]).join() === 'photos.pptx', `What fits in a small server’s memory: ${JSON.stringify(fits)}`);
+    ok(small.heap === (1 << 28) && all.heap <= 2 ** 31, `The memory for reading: ${small.heap}, ${all.heap}`);
+    f = new Files(big, {}); await f.ready;
+    ok(found(f, 'photos') === 'photos.pptx' && found(f, 'broken') === 'broken.pptx' && found(f, 'lemon').includes('photos.pptx') && !found(f, 'lemon').includes('broken') && whole(f), `Left unread, one isn’t found by its name: ${found(f, 'lemon')}`);
+    f.close();
 
     // Thousands added: in their place, and undone.
     const add = at('add');

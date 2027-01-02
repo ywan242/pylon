@@ -10,15 +10,15 @@ const fs = require('fs');
 const path = require('path');
 const { Worker, isMainThread, parentPort, workerData } = require('worker_threads');
 const T = require('./files-text');
+const ROOM = require('./files-room');
 
 const IDLE = 60000, STEP = 64; // parts written in one go
-const BIG = 1e6; // bytes of a spreadsheet, Word file or slides that may take more memory than there is
 
 /* ---------- Pylon's side ---------- */
 let thread = null, count = 0, idle = null;
 const jobs = new Map(), skip = new Set(); // (skip: files the thread ended over)
 function begin() {
-  const w = thread = new Worker(__filename, { workerData: { files: true }, resourceLimits: { maxOldGenerationSizeMb: 2048 } });
+  const R = ROOM.room(), w = thread = new Worker(__filename, { workerData: { files: true, room: R }, resourceLimits: { maxOldGenerationSizeMb: Math.round(R.heap / (1 << 20)) } });
   let at = '', why = null;
   w.unref();
   w.on('message', async (m) => {
@@ -78,7 +78,7 @@ if (!isMainThread && workerData && workerData.files) {
   const X = require('./files-index');
   const meta = (dir) => path.join(dir, '.pylon', 'index.sqlite');
   const open = new Map(), answers = new Map(), no = new Set(); // folder → { db, busy: numbers being written, uses, shut }
-  let n = 0, since = performance.now();
+  let n = 0, since = performance.now(), whole = Promise.resolve();
   const say = (m) => parentPort.postMessage(m);
   // Others get their turn: whoever asked something meanwhile, and Pylon's own small changes.
   const breathe = async (I) => {
@@ -90,10 +90,15 @@ if (!isMainThread && workerData && workerData.files) {
     if (no.has(abs)) return [];
     const ext = T.extOf(abs);
     if (T.needsPylon(ext)) return fromPylon(id, abs);
-    let big = false;
-    try { big = (T.SHEETS.has(ext) || /^(docx|pptx|csv|tsv)$/.test(ext)) && fs.statSync(abs).size > BIG; } catch (e) { /* gone */ }
-    if (big) say({ at: abs });
-    try { return await T.textOf(abs); } finally { if (big) say({ at: '' }); }
+    if (!ROOM.WHOLE.test(ext)) return T.textOf(abs);
+    // One at a time: two would take the room of one together, and when it isn't enough, it's known over which.
+    const mine = whole.then(async () => {
+      try { if (!await ROOM.fits(abs, ext, workerData.room)) return []; } catch (e) { return []; }
+      say({ at: abs });
+      try { return await T.textOf(abs); } finally { say({ at: '' }); }
+    });
+    whole = mine.catch(() => {});
+    return mine;
   }
   async function using(dir, fn) {
     let I = open.get(dir);
