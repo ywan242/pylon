@@ -26,6 +26,15 @@ function fresh(file) {
   claimed.add(s);
   return s + ext;
 }
+// A picture as it came, beside where it was wanted (stem: that name without its ending): under the first free name, never over
+// what's there, a link to nothing too. → where it is.
+function beside(from, stem) {
+  const ext = path.extname(from).toLowerCase();
+  for (let n = 1; ; n++) {
+    const to = `${stem}${n > 1 ? `-${n}` : ''}${ext}`;
+    try { fs.copyFileSync(from, to, fs.constants.COPYFILE_EXCL); return to; } catch (e) { if (e.code !== 'EEXIST') throw e; }
+  }
+}
 const SHAPES = { square: 'square (1:1)', wide: 'wide (16:9)', tall: 'tall (9:16)', landscape: 'landscape (3:2)', portrait: 'portrait (2:3)' };
 
 // Pictures under a folder changed since a time: where an agent put what it made.
@@ -129,11 +138,7 @@ function setUp({ findCodex, codexAuth, liveModel, findAgy, agyAuth, settings }) 
       const ok = await new Promise((res) => execFile(...require('./convert').picture(from, tmp, { kind: want }), { timeout: 60000 }, (e) => res(!e && fs.existsSync(tmp))));
       if (ok) { fs.copyFileSync(tmp, out); fs.rmSync(tmp, { force: true }); return out; }
     }
-    const ext = path.extname(from).toLowerCase();
-    let to = stem + ext;
-    for (let n = 2; fs.existsSync(to); n++) to = `${stem}-${n}${ext}`;
-    fs.copyFileSync(from, to);
-    return to;
+    return beside(from, stem);
   }
 
   // Makes a picture and saves it at out. o: { size, like,
@@ -170,4 +175,4 @@ function setUp({ findCodex, codexAuth, liveModel, findAgy, agyAuth, settings }) 
   return { ready, make, pick };
 }
 
-module.exports = { setUp, SOURCES, SHAPES, fresh };
+module.exports = { setUp, SOURCES, SHAPES, fresh, beside };
