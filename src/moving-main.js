@@ -5,6 +5,7 @@ const path = require('path');
 const F = require('./moving-files');
 const G = require('./moving-git');
 const T = require('./moving-things');
+const SAID = require('./moving-comments');
 const { Side, Trips, VERSION, awayWords } = require('./moving');
 const { Wants } = require('./moving-ws');
 const FIND = require('./find');
@@ -29,17 +30,17 @@ const { file, trace } = require('./ground');
 //   share-main: shareNow
 //   shelf-main: shelf
 //   window-main: toast
-//   workspaces-main: bundle ofPylon buildsPylon seesEvery
+//   workspaces-main: bundle ofPylon buildsPylon onPylon seesEvery
 let agentsLive, agentTeam, agentStatus, approve, cardsWait, outside, wsOfTask, wsFor, pushState, isQuitting, sendPages, agentMemPath, sysFile,
   conns, workspaces, pylon, devices, stopTask, jobsOut, jobsIn, projects, projectOf, onProject, accessConns, directBy, clashed, isBusy, taskRunners,
-  toast, bundle, ofPylon, buildsPylon, seesEvery, madeBy, shareNow, shelf;
+  toast, bundle, ofPylon, buildsPylon, onPylon, seesEvery, madeBy, shareNow, shelf;
 function take(o) {
   ({ agentsLive = agentsLive, agentTeam = agentTeam, agentStatus = agentStatus, approve = approve, cardsWait = cardsWait, outside = outside,
     wsOfTask = wsOfTask, wsFor = wsFor, pushState = pushState, isQuitting = isQuitting, sendPages = sendPages,
     agentMemPath = agentMemPath, sysFile = sysFile, conns = conns, workspaces = workspaces, pylon = pylon, devices = devices,
     stopTask = stopTask, jobsOut = jobsOut, jobsIn = jobsIn, projects = projects, projectOf = projectOf, onProject = onProject,
     accessConns = accessConns, directBy = directBy, clashed = clashed, isBusy = isBusy, taskRunners = taskRunners, toast = toast,
-    bundle = bundle, ofPylon = ofPylon, buildsPylon = buildsPylon, seesEvery = seesEvery,
+    bundle = bundle, ofPylon = ofPylon, buildsPylon = buildsPylon, onPylon = onPylon, seesEvery = seesEvery,
     madeBy = madeBy, shareNow = shareNow, shelf = shelf } = o);
 }
 
@@ -52,6 +53,8 @@ const list = (l) => l.slice(0, 12).join(', ') + (l.length > 12 ? ` and ${l.lengt
 const quoted = (l) => l.map((x) => `“${x}”`).join(', ');
 const agentOf = (id) => { const t = conns.task(String(id)); return t && t.kind === 'agent' ? t : null; };
 const live = (t) => !!t && !t.archived && !t.away;
+// An archived agent goes with its workspace, and arrives archived. Not one that changes this Pylon, or is someone else's.
+const putAway = (t) => t.kind === 'agent' && !!t.archived && !t.away && !t.assistant && !t.hidden && !t.there && !t.improve && !onPylon(t);
 
 /* ---------- Which go together ---------- */
 // An agent takes its team along, and its project's files; a project takes its agents.
@@ -63,6 +66,7 @@ function whole({ agents = [], projects: ps = [] }) {
   return { agents: [...a], projects: [...p] };
 }
 function busy(what) {
+  if (what.off) return offBusy(what);
   const now = whole(what), more = now.agents.concat(now.projects).filter((id) => !what.agents.concat(what.projects).includes(id));
   if (!now.agents.length && !now.projects.length && !(what.things || []).some(wsNamed)) return 'There’s nothing of that here to move.';
   if (more.length) return 'Who belongs to it changed just now. Try again.';
@@ -84,6 +88,13 @@ function busy(what) {
     if ((t.queue || []).length) return `A message to ${t.name} still waits. Try again once it’s answered.`;
     if (cardsWait(t).length) return `${t.name} waits for an answer from the user. Answer it first.`;
   }
+  return '';
+}
+
+// Archived ones, and archived projects (what.off): nobody works there.
+function offBusy(what) {
+  for (const id of what.projects) { const p = projects().get(id); if (!p || !p.archived) return 'An archived project was restored just now. Try again.'; if (projects().missing(id)) return `The folder of ${p.name} isn’t where it was: ${projects().dir(id)}.`; }
+  for (const id of what.agents) { const t = agentOf(id); if (!t || !putAway(t) || atWork(t)) return 'An archived agent was restored just now. Try again.'; }
   return '';
 }
 
@@ -111,15 +122,15 @@ function left(r, man) {
     if (!t || (t.away && t.away.sure) || (t.hand || 0) > (man.hands[id] || 0)) continue;
     const n = pauseHooks(id);
     taskRunners.delete(id);
-    conns.updateTask(id, { away: Object.assign({}, t.away, { move: r.id, to: r.peer.name, home: r.peer.id || '', hand: man.hands[id], sure: true, at: Date.now() }),
-      steps: noteIn(id, `Works on ${r.peer.name} now${n ? `. ${n === 1 ? 'Its hook is' : `Its ${n} hooks are`} paused here` : ''}`) });
+    conns.updateTask(id, { away: Object.assign({}, t.away, { move: r.id, to: r.peer.name, home: r.peer.id || '', hand: man.hands[id], sure: true, at: Date.now() }, t.archived ? { off: true } : {}),
+      steps: noteIn(id, `${t.archived ? `Is on ${r.peer.name} now, archived` : `Works on ${r.peer.name} now`}${n ? `. ${n === 1 ? 'Its hook is' : `Its ${n} hooks are`} paused here` : ''}`) });
   }
   conns.flushTasks();
   pushState(); sendPages('tasks', null);
 }
 
 /* ---------- Giving: what belongs to them ---------- */
-const TASK = ['name', 'about', 'agent', 'model', 'effort', 'prompt', 'answer', 'status', 'created', 'updated', 'session', 'sessions', 'shortened', 'handoff', 'piece', 'allTools', 'access'];
+const TASK = ['name', 'about', 'agent', 'model', 'effort', 'prompt', 'answer', 'status', 'created', 'updated', 'session', 'sessions', 'shortened', 'handoff', 'piece', 'allTools', 'access', 'archived', 'archivedWith', 'offBy', 'offYes'];
 const ROOTS = { agent: (id) => pylon.taskDir(id), proj: (id) => projects().dir(id) };
 const NOTED = /^Connections from [^/]+(\/|$)/; // (written by a move: not part of the agent's own)
 // A website by its address, an API or server by its host: how it's known on another Pylon.
@@ -158,7 +169,7 @@ async function gather(what, out, r) {
   const wsIn = (id) => { if (!wss[id]) wss[id] = { name: workspaces.of(id).name, dir: workspaces.dir(id) }; return id; };
   for (const id of what.projects) {
     const p = P.get(id);
-    for (const t of what.agents.map(agentOf).filter((x) => x && projectOf(x) === p)) { // (what each made in a copy of its own is in Code first)
+    if (!what.off) for (const t of what.agents.map(agentOf).filter((x) => x && projectOf(x) === p)) { // (what each made in a copy of its own is in Code first)
       const s = await P.save(id, { task: t.id, by: t.name, answer: '' });
       if (clashed(s)) throw new Error(`${t.name} changed the same lines in ${p.name} as another agent, and hasn’t put them together yet. Ask it to, then move it.`);
       const c = P.copyOf(id, t.id);
@@ -169,7 +180,7 @@ async function gather(what, out, r) {
     parts['proj:' + id] = await F.list(P.dir(id), { skip: projSkip, kept: await builtKept(id) });
     parts['hist:' + id] = await F.list(out, { only: [`${id}.bundle`] });
     repos.push({ dir: P.gitDir(id), at: `the changes of ${p.name}` });
-    ps.push({ id, name: p.name, ws: wsIn(p.ws), dir: P.dir(id), jobs: jobsOut(id) });
+    ps.push({ id, name: p.name, ws: wsIn(p.ws), dir: P.dir(id), jobs: jobsOut(id), archived: p.archived || 0 });
   }
   for (const id of what.agents) {
     const t = agentOf(id), dir = pylon.taskDir(id), told = path.join(out, 'told', id);
@@ -197,12 +208,18 @@ async function gather(what, out, r) {
     const k = w.name.toLowerCase(), B = bundle(w.id), at = path.join(out, 'cal', k.replace(/[/\\]/g, ' '));
     await T.settled(B);
     const held = new Set(B.files.db.prepare('select rel from files where secret > 0').all().map((f) => 'Files/' + f.rel));
-    parts['have:' + k] = await T.list(B.dir, { key: (rel) => held.has(rel) });
+    parts['have:' + k] = await T.list(B.dir, { held, more: othersIn(B) });
     const c = T.calendar(B.calendar);
     fs.mkdirSync(at, { recursive: true, mode: 0o700 });
     for (const [n, s] of Object.entries(c.text)) fs.writeFileSync(path.join(at, n), s, { mode: 0o600 });
     parts['cal:' + k] = { files: c.files, left: [], private: true };
-    things[k] = Object.assign({ stays: T.stays(B, Object.assign(knows(w.id), { share: shareNow(), pins: shelf().pins.of(w.id).length, tasks: conns.tasks.filter((t) => t.kind !== 'agent' && !t.archived && wsOfTask(t) === w.id).length })) }, T.about(B, knows(w.id)));
+    const said = await SAID.list(B, namesAt(k, r.peer)), by = path.join(out, 'said', path.basename(at));
+    fs.mkdirSync(by, { recursive: true, mode: 0o700 });
+    for (const [n, s] of Object.entries(said.text)) fs.writeFileSync(path.join(by, n), s, { mode: 0o600 });
+    for (const [n, p] of Object.entries(said.pics)) await copyFile(p, path.join(by, n));
+    parts['said:' + k] = { files: said.files, left: [], private: true };
+    const o = Object.assign(knows(w.id), { share: shareNow(), pins: shelf().pins.of(w.id).length, tasks: conns.tasks.filter((t) => t.kind !== 'agent' && !t.improve && !t.there && !t.setup && wsOfTask(t) === w.id).length, more: SAID.stays(B).concat(staysOf(w.id)) });
+    things[k] = Object.assign({ stays: T.stays(B, o), said: { yours: said.yours, pages: said.pages } }, T.about(B, knows(w.id)));
   }
   for (const w of Object.values(wss)) parts['ws:' + w.name.toLowerCase()] = await F.list(w.dir, { only: ['Memory.md'] });
   const roots = rootsOf({ tasks, projects: ps, wss, things });
@@ -221,7 +238,19 @@ async function gather(what, out, r) {
     sum: { agents: tasks.map((t) => t.name), projects: ps.map((p) => p.name), files, bytes, left: leftOf(parts, tasks, ps), stays: Object.values(things).flatMap((x) => x.stays) } };
 }
 const knows = (id) => ({ id, made: madeBy() });
-const wsPart = (kind) => ['ws', 'have', 'cal'].includes(kind);
+// What else is in a workspace's folder (moving-things.js), and the names its things have here when that Pylon has another by theirs.
+const othersIn = (B) => T.others(B.dir, conns.tasks.filter((t) => t.kind === 'agent' && t.dir && wsOfTask(t) === B.id).map((t) => `Agents/${t.dir}`).concat(projects().items.filter((p) => p.ws === B.id).map((p) => `Projects/${p.dir}`)));
+const namesFile = (k, peer) => side.baseFile('names have:' + k, peer);
+const namesAt = (k, peer) => KEEP.readJson(namesFile(k, peer), {}, KEEP.isMap);
+// Of its agents and projects, what doesn't go, in words.
+function staysOf(ws) {
+  const P = projects(), ps = P.items.filter((p) => p.ws === ws && !p.arriving && !ofPylon(p)), has = (...d) => { try { return fs.readdirSync(path.join(...d)).some((n) => !n.startsWith('.')); } catch (e) { return false; } };
+  const off = conns.tasks.filter((t) => t.kind === 'agent' && t.archived && !t.away && wsOfTask(t) === ws), here = off.filter((t) => onPylon(t) && !t.hidden && !t.improve).length, wait = off.filter((t) => putAway(t) && atWork(t));
+  const aside = ps.filter((p) => has(P.dir(p.id), 'Set aside')), held = ps.filter((p) => Object.entries(P.copies(p.id)).some(([id, c]) => c.held && !(projectOf(agentOf(id) || {}) === p)));
+  return [here ? `${here === 1 ? 'An archived agent' : `${here} archived agents`} that changed this Pylon itself` : '', wait.length ? `Archived, with a message that still waits: ${list(wait.map((t) => t.name))}` : '',
+    aside.length ? `What was set aside in ${list(aside.map((p) => p.name))}` : '', held.length ? `Changes of agents that left, never joined, in ${list(held.map((p) => p.name))}` : ''].filter(Boolean);
+}
+const wsPart = (kind) => ['ws', 'have', 'cal', 'said'].includes(kind);
 // (One with only its headings says nothing.)
 const memoOf = (id) => { try { const s = fs.readFileSync(conns.memoPath(id), 'utf8'); return s.split('\n').some((l) => l.trim() && !/^#/.test(l)) ? s : ''; } catch (e) { return ''; } };
 const nameOfPart = (k, ts, ps) => { const [kind, id] = [k.slice(0, k.indexOf(':')), k.slice(k.indexOf(':') + 1)]; return (wsPart(kind) ? (wsNamed(id) || { name: id }).name : ((kind === 'agent' || kind === 'told' ? ts : ps).find((x) => x.id === id) || { name: id }).name); };
@@ -231,7 +260,7 @@ function rootsOf(man, out) {
   const o = {};
   for (const t of man.tasks) { o['agent:' + t.id] = ROOTS.agent(t.id); if (out) o['told:' + t.id] = path.join(out, 'told', t.id); }
   for (const p of man.projects) { o['proj:' + p.id] = ROOTS.proj(p.id); if (out) o['hist:' + p.id] = out; }
-  for (const [id, w] of Object.entries(man.wss)) if (workspaces.get(id)) { const k = w.name.toLowerCase(); o['ws:' + k] = workspaces.dir(id); if ((man.things || {})[k]) { o['have:' + k] = workspaces.dir(id); if (out) o['cal:' + k] = path.join(out, 'cal', k.replace(/[/\\]/g, ' ')); } }
+  for (const [id, w] of Object.entries(man.wss)) if (workspaces.get(id)) { const k = w.name.toLowerCase(); o['ws:' + k] = workspaces.dir(id); if ((man.things || {})[k]) { o['have:' + k] = workspaces.dir(id); if (out) for (const x of ['cal', 'said']) o[`${x}:${k}`] = path.join(out, x, k.replace(/[/\\]/g, ' ')); } }
   return o;
 }
 
@@ -279,8 +308,8 @@ const lacks = async (man) => { for (const [id, c] of Object.entries(man.since)) 
 const here = (man) => Object.fromEntries([...man.projects.filter((p) => projects().get(p.id)).map((p) => ['proj:' + p.id, projects().dir(p.id)]), ...man.tasks.filter((t) => agentOf(t.id)).map((t) => ['agent:' + t.id, pylon.taskDir(t.id)]), ...Object.keys(man.things || {}).filter(wsNamed).map((k) => ['have:' + k, workspaces.dir(wsNamed(k).id)])]);
 // A workspace's own things here (moving-things.js).
 const bundleNamed = (k) => { const w = wsNamed(k); return w && bundle(w.id); };
-const looks = (k) => (k.startsWith('have:') ? { list: (root) => T.list(root), unit: T.unit, loose: T.loose, main: T.main } : null);
-const now = (man, r, k) => { const B = k.startsWith('cal:') && bundleNamed(k.slice(4)); return B ? T.calendar(B.calendar).files : null; };
+const looks = (k) => (k.startsWith('have:') ? { list: (root) => T.list(root, { more: othersIn(bundleNamed(k.slice(5))) }), unit: T.unit, loose: T.loose, main: T.main } : null);
+const now = async (man, r, k) => { const [, kind, name] = /^(cal|said):(.*)$/s.exec(k) || [], B = kind && bundleNamed(name); return !B ? null : kind === 'cal' ? T.calendar(B.calendar).files : (await SAID.list(B, namesAt(name, r.peer))).files; };
 const placing = (man, r, plan) => { for (const k of Object.keys(man.things || {})) { const B = bundleNamed(k); if (B) T.expect(B, plan['have:' + k] || []); } };
 // Nobody else at a project's Code while it's put together.
 async function hold(man, fn) {
@@ -352,10 +381,13 @@ function begin(man, r, rep, blob, plan) {
     if (!B) continue;
     for (const title of T.calendarIn(B.calendar, plan['cal:' + k] || [], (p) => fs.readFileSync(blob(files[p].h), 'utf8'), r.peer.name)) if (!rep.beside.some((x) => x.to === `Calendar: ${title}`)) rep.beside.push({ part: 'cal:' + k, p: title, to: `Calendar: ${title}` });
     T.tell(B, knows(B.id), plan['have:' + k] || [], came, r.peer.name);
+    const as = SAID.names(namesAt(k, r.peer), plan['have:' + k] || [], (p) => T.unit(p) || p), said = (man.parts['said:' + k] || { files: {} }).files;
+    KEEP.writeJson(namesFile(k, r.peer), as, { mode: 0o600 });
+    for (const text of SAID.put(B, plan['said:' + k] || [], came.said || {}, as, (p) => fs.readFileSync(blob(said[p].h), 'utf8'), (p) => blob(said[p].h))) rep.beside.push({ part: 'said:' + k, p: text, to: `Comment: ${text}` });
   }
   const told = (t, f) => { const x = man.parts['told:' + t.id].files[f]; return x ? fs.readFileSync(blob(x.h), 'utf8') : null; };
   for (const to of r.talks || []) if (fs.existsSync(to + '.moving')) fs.renameSync(to + '.moving', to);
-  for (const p of man.projects) { projects().landed(p.id); jobsIn(p.id, p.jobs || []); }
+  for (const p of man.projects) { projects().landed(p.id, p.archived); jobsIn(p.id, p.jobs || []); }
   const over = pathsFrom(man, r), names = new Set(agentsLive().filter((t) => !man.tasks.some((x) => x.id === t.id)).map((t) => t.name.toLowerCase()));
   rep.renamed = []; rep.limits = [];
   for (const t of man.tasks) {
@@ -374,15 +406,14 @@ function begin(man, r, rep, blob, plan) {
     for (const k of TASK) if (k !== 'access') patch[k] = t[k];
     patch.steps = JSON.parse(pathsOver(told(t, 'steps.json') || '[]', over));
     let name = had ? had.name : t.name;
-    for (let n = 2; names.has(name.toLowerCase()); n++) name = `${had ? had.name : t.name} ${n}`;
-    names.add(name.toLowerCase());
+    if (!t.archived) { for (let n = 2; names.has(name.toLowerCase()); n++) name = `${had ? had.name : t.name} ${n}`; names.add(name.toLowerCase()); } // (one that's archived gets a free one when it's restored)
     if (name !== t.name && !had) rep.renamed.push({ from: t.name, to: name });
     const hooks = rep.hooks.filter((h) => h.agent === t.name), missing = rep.missing.filter((c) => t.conns.includes(c.id)).map((c) => c.name);
     patch.steps.push({ kind: 'hooknote', text: [`Came from ${r.peer.name}`, hooks.length ? `${hooks.length === 1 ? 'Its hook is' : `Its ${hooks.length} hooks are`} paused until you turn ${hooks.length === 1 ? 'it' : 'them'} on: ${quoted(hooks.map((h) => String(h.name).slice(0, 60)))}` : '', missing.length ? `Not connected here: ${list(missing)}` : ''].filter(Boolean).join('. '), at: Date.now() });
-    Object.assign(patch, { name, came: r.id, hand: man.hands[t.id], away: undefined, archived: 0, queue: [], run: '', waiting: undefined,
+    Object.assign(patch, { name, came: r.id, hand: man.hands[t.id], away: undefined, archived: t.archived || 0, archivedWith: man.projects.some((p) => p.id === t.archivedWith) ? t.archivedWith : '', queue: [], run: '', waiting: undefined,
       movedIn: { from: r.peer.name, at: Date.now(), dir: t.dir, project: (man.projects.find((p) => p.id === t.project) || {}).dir || '', home: man.from.home, platform: man.from.platform, missing, paused: hooks.length } });
     if (!had) {
-      Object.assign(patch, { access: accessIn(t, rep), parent: t.parent && (man.tasks.some((x) => x.id === t.parent) || live(agentOf(t.parent))) ? t.parent : '', project: t.project && man.projects.some((p) => p.id === t.project) ? t.project : '' });
+      Object.assign(patch, { access: accessIn(t, rep), parent: t.parent && (man.tasks.some((x) => x.id === t.parent) || live(agentOf(t.parent))) ? t.parent : '', project: t.project && (man.projects.some((p) => p.id === t.project) || (t.archived && projects().get(t.project))) ? t.project : '' });
       conns.tasks.push(Object.assign({ id: t.id, connId: '', mentions: [], kind: 'agent', folder: true, ws: seat.ws, dir: seat.dir, steps: [] }, patch));
       fs.mkdirSync(path.join(workspaces.dir(seat.ws), 'Agents', seat.dir), { recursive: true });
     }
@@ -509,18 +540,32 @@ function unitsOf(name) {
     for (let i = 0; i < out.length;) { const o = out[i]; if ([...o.agents, ...o.projects].some((id) => u.agents.includes(id) || u.projects.includes(id))) { u = { agents: [...new Set([...o.agents, ...u.agents])], projects: [...new Set([...o.projects, ...u.projects])] }; out.splice(i, 1); } else i++; }
     out.push(u);
   }
-  return out.map((u) => { const l = u.agents.map(agentOf); return { agents: u.agents, projects: u.projects, names: l.map((t) => t.name), busy: l.filter(atWork).map((t) => t.name) }; });
+  return out.concat(offUnits(w)).map((u) => { if (u.off) return u; const l = u.agents.map(agentOf); return { agents: u.agents, projects: u.projects, names: l.map((t) => t.name), busy: l.filter(atWork).map((t) => t.name) }; });
+}
+// Its archived agents and projects, last: a project with those archived on it, and the others with their teams, some twenty at a time.
+function offUnits(w) {
+  const all = conns.tasks.filter((t) => putAway(t) && wsOfTask(t) === w.id && !atWork(t)), out = [], seen = new Set();
+  const say = (agents, projects) => ({ agents: agents.map((t) => t.id), projects, names: agents.length ? [agents.length === 1 ? agents[0].name : `${agents.length} archived agents`] : [], busy: [], off: true });
+  const team = (t) => { const l = [t]; for (const x of l) for (const y of all) if (!l.includes(y) && (y.parent === x.id || x.parent === y.id)) l.push(y); return l; };
+  for (const p of projects().gone().filter((x) => x.ws === w.id && !ofPylon(x))) {
+    const l = [...new Set(all.filter((t) => t.archivedWith === p.id || t.project === p.id).flatMap(team))].filter((t) => !seen.has(t.id));
+    for (const t of l) seen.add(t.id);
+    out.push(say(l, [p.id]));
+  }
+  let some = [];
+  for (const t of all) { if (seen.has(t.id)) continue; const l = team(t).filter((x) => !seen.has(x.id)); for (const x of l) seen.add(x.id); some.push(...l); if (some.length >= 20) { out.push(say(some, [])); some = []; } }
+  return some.length ? out.concat(say(some, [])) : out;
 }
 const wantUnits = (w) => (w.dir === 'to' ? Promise.resolve(unitsOf(w.name)) : withLink(w.peer, () => far(w.peer, { op: 'units', name: w.name }, 30)));
 function wantStart(w, u) {
-  return outside(() => { const t = trips.start(w.dir, w.peer, Object.assign({ agents: u.agents, projects: u.projects }, u.things ? { things: u.things } : {}, w.keysSeen ? { keysSeen: true } : {})); Object.assign(t, { names: u.names.length ? u.names : u.things ? [`What ${w.name} holds`] : u.projects.map((id) => (projects().get(id) || { name: w.name }).name), ws: [w.name], want: w.name }); trips.save(); holdFor(t); return t; });
+  return outside(() => { const t = trips.start(w.dir, w.peer, Object.assign({ agents: u.agents, projects: u.projects }, u.things ? { things: u.things } : {}, u.off ? { off: true } : {}, w.keysSeen ? { keysSeen: true } : {})); Object.assign(t, { names: u.names.length ? u.names : u.things ? [`What ${w.name} holds`] : u.projects.map((id) => (projects().get(id) || { name: w.name }).name), ws: [w.name], want: w.name }); trips.save(); holdFor(t); return t; });
 }
 function wantOver(w) { toast(w.state === 'done' ? (w.dir === 'to' ? `${w.name} is on ${w.peer.name} now.` : `${w.name} is back from ${w.peer.name}.`) : `${w.name}: not all of it moved.`); }
 function movable() {
   return workspaces.list().map((w) => {
     const l = agentsLive().filter((t) => movesAt(t) && wsOfTask(t) === w.id), ps = projects().live().filter((p) => p.ws === w.id), mine = ps.some(ofPylon);
     const tied = l.filter((t) => ((t.access || {}).folders || []).some((f) => f && typeof f.path === 'string' && f.on !== false && !KEEP.within(f.path, workspaces.root)));
-    return { ws: w.id, name: w.name, agents: l.map((t) => t.name), projects: ps.filter((p) => !ofPylon(p)).map((p) => p.name), busy: l.filter(atWork).map((t) => t.name),
+    return { ws: w.id, name: w.name, agents: l.map((t) => t.name), projects: ps.filter((p) => !ofPylon(p)).map((p) => p.name), archived: conns.tasks.filter((t) => putAway(t) && wsOfTask(t) === w.id).length, busy: l.filter(atWork).map((t) => t.name),
       stays: mine ? 'Changes this Pylon itself' : tied.length ? `${list(tied.map((t) => t.name))} ${tied.length === 1 ? 'uses' : 'use'} folders on this Mac` : '' };
   });
 }
@@ -641,7 +686,7 @@ async function movingCmd(argv, ctx, who) {
       return { out: reportOf(t), code: 0 };
     }
     if (verb === 'wake') {
-      const all = agentsLive().filter((t) => t.away && may({ ws: workspaces.of(wsOfTask(t)).name })), ids = l.slice(1).map((n) => all.find((t) => t.id === n || t.name.toLowerCase() === n.toLowerCase()) || n), bad = ids.find((x) => typeof x === 'string');
+      const all = conns.tasks.filter((t) => t.kind === 'agent' && t.away && may({ ws: workspaces.of(wsOfTask(t)).name })), ids = l.slice(1).map((n) => all.find((t) => t.id === n || t.name.toLowerCase() === n.toLowerCase()) || n), bad = ids.find((x) => typeof x === 'string');
       if (!ids.length || bad) return { out: bad ? `No agent called “${bad}” works elsewhere.` : 'pyl move wake "<agent>"', code: 64 };
       const to = ids[0].away.to;
       if (!await ask(`Have ${list(ids.map((t) => t.name))} work here again?`, `Without what was done on ${to} since. That stays on ${to}, and ${ids.length === 1 ? 'the one' : 'those'} there will rest once it answers.`, 'Work here')) return { out: 'The user said no.', code: 2 };

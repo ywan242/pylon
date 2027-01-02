@@ -1,9 +1,9 @@
 'use strict';
-// What a whole workspace takes along (src/moving-things.js): made-up notes, sheets, designs, files, an app and a calendar go
-// from one Pylon's folder to another's with Pylon's own apps on both sides, are changed here, there and in both, and come
-// back: nothing is overwritten, and what's known of each comes too. By itself: node scripts/check-moving-things.js
+// What a whole workspace takes along (src/moving-things.js, src/moving-comments.js): made-up notes, sheets, designs, files, an
+// app, a calendar, comments and other folders go from one Pylon's folder to another's with Pylon's own apps on both sides, are
+// changed here, there and in both, and come back: nothing is overwritten, and what's known of each comes too. By itself: node scripts/check-moving-things.js
 const fs = require('fs'), os = require('os'), path = require('path');
-const F = require('../src/moving-files'), T = require('../src/moving-things'), { Side, Trips } = require('../src/moving');
+const F = require('../src/moving-files'), T = require('../src/moving-things'), SAID = require('../src/moving-comments'), { Side, Trips } = require('../src/moving');
 const { Notes } = require('../src/notes'), { Sheets } = require('../src/sheets'), { Designs } = require('../src/designs'), { Calendar } = require('../src/calendar');
 const { Files } = require('../src/files'), { Videos } = require('../src/videos'), { Dashboards } = require('../src/dashboards'), { Apps } = require('../src/apps'), { Comments } = require('../src/comments'), { Made } = require('../src/made');
 const top = fs.mkdtempSync(path.join(os.tmpdir(), 'moving-things-'));
@@ -16,18 +16,23 @@ function pylon(name, id) {
     videos: new Videos(path.join(dir, 'Videos')), dashboards: new Dashboards(path.join(dir, 'Dashboards'), path.join(at, 'kept')), apps: new Apps(path.join(dir, 'Apps')), comments: new Comments(path.join(at, 'comments.json')) };
   P.made = new Made(path.join(at, 'made.json'));
   B.notes.on('event', (n, d) => P.told.push(`${n} ${d.rel}`));
-  const o = { id, made: P.made, share: null, pins: 1, tasks: 0 };
+  const o = { id, made: P.made, share: null, pins: 1, tasks: 0 }, more = () => ({ more: T.others(dir, ['Agents/Ann']) });
+  let as = {};
   P.side = new Side(path.join(at, 'moving'), { changed() {}, busy: () => '', rest() {}, wake() {}, left() {}, fits: () => '', lacks: async () => false, lives: () => false, undone: async () => {}, place: async () => ({}), hold: async (man, fn) => { await T.settled(B); return fn(); },
     async gather(what, out) {
       await T.settled(B);
       const held = new Set(B.files.db.prepare('select rel from files where secret > 0').all().map((f) => 'Files/' + f.rel)), c = T.calendar(B.calendar);
       for (const [n, s] of Object.entries(c.text)) fs.writeFileSync(path.join(out, n), s);
-      return { parts: { 'have:shop': await T.list(dir, { key: (r) => held.has(r) }), 'cal:shop': { files: c.files, left: [] } }, things: Object.assign({ stays: T.stays(B, o) }, T.about(B, o)), sum: {} };
+      const s = await SAID.list(B, as);
+      for (const [n, x] of Object.entries(s.text)) fs.writeFileSync(path.join(out, n), x);
+      for (const [n, p] of Object.entries(s.pics)) fs.copyFileSync(p, path.join(out, n));
+      return { parts: { 'have:shop': await T.list(dir, Object.assign(more(), { held })), 'cal:shop': { files: c.files, left: [] }, 'said:shop': { files: s.files, left: [] } }, things: Object.assign({ stays: T.stays(B, Object.assign({}, o, { more: SAID.stays(B) })), said: s }, T.about(B, o)), sum: {} };
     },
-    roots: (man, out) => ({ 'have:shop': dir, 'cal:shop': out }), here: () => ({ 'have:shop': dir }), places: () => ({ 'have:shop': dir }),
-    looks: (k) => (k === 'have:shop' ? { list: (root) => T.list(root), unit: T.unit, loose: T.loose, main: T.main } : null), now: (man, r, k) => (k === 'cal:shop' ? T.calendar(B.calendar).files : null),
+    roots: (man, out) => ({ 'have:shop': dir, 'cal:shop': out, 'said:shop': out }), here: () => ({ 'have:shop': dir }), places: () => ({ 'have:shop': dir }),
+    looks: (k) => (k === 'have:shop' ? { list: (root) => T.list(root, more()), unit: T.unit, loose: T.loose, main: T.main } : null), now: async (man, r, k) => (k === 'cal:shop' ? T.calendar(B.calendar).files : k === 'said:shop' ? (await SAID.list(B, as)).files : null),
     placing: (man, r, plan) => T.expect(B, plan['have:shop']),
-    live(man, r, rep, blob, plan) { rep.both = T.calendarIn(B.calendar, plan['cal:shop'], (p) => fs.readFileSync(blob(man.parts['cal:shop'].files[p].h), 'utf8'), r.peer.name); T.tell(B, o, plan['have:shop'], man.things, r.peer.name); rep.stays = man.things.stays; rep.left = man.parts['have:shop'].left; } });
+    live(man, r, rep, blob, plan) { rep.both = T.calendarIn(B.calendar, plan['cal:shop'], (p) => fs.readFileSync(blob(man.parts['cal:shop'].files[p].h), 'utf8'), r.peer.name); T.tell(B, o, plan['have:shop'], man.things, r.peer.name);
+      const s = man.parts['said:shop'].files; as = SAID.names(as, plan['have:shop'], (p) => T.unit(p) || p); rep.said = SAID.put(B, plan['said:shop'], man.things.said, as, (p) => fs.readFileSync(blob(s[p].h), 'utf8'), (p) => blob(s[p].h)); rep.stays = man.things.stays; rep.left = man.parts['have:shop'].left; } });
   return P;
 }
 (async () => {
@@ -51,6 +56,16 @@ function pylon(name, id) {
   // There: a note and a design by the same names already, and an entry of its own.
   S.notes.write('Prices.md', '# Prices\nthere before'); write(srv, 'Designs/Cart/design.json', JSON.stringify({ title: 'Cart', boards: [], version: 9 }));
   S.calendar.add({ title: 'Server’s own', cal: 'personal', start: '2027-03-01' });
+  // Other folders, loose files, a folder of an agent that's gone; comments on a design, a note and a sheet, and one not sent yet.
+  write(mac, 'Photos/may/a.jpg', 'jpg'); write(mac, 'Photos/node_modules/x/i.js', 'x'); write(mac, 'Photos/.env', 'X=made-up'); write(mac, 'Photos/list.txt', 'token sk_live_madeupmadeupmadeup'); write(mac, 'Photos/.claude/own.md', 'own'); write(mac, 'Photos/x.tmp', 'tmp');
+  write(mac, 'loose.txt', 'loose'); write(mac, 'Agents/Old/Memory.md', 'old'); write(mac, 'Agents/Ann/Memory.md', 'ann'); write(mac, 'Memory.md', 'shop'); write(mac, '.pylon/workspace.json', '{}');
+  write(srv, 'Photos/there.txt', 'there'); write(srv, 'loose.txt', 'loose there');
+  const MC = M.comments, SC = S.comments, says = (C, key) => C.draftsOf(key).map((x) => x.text).join(), sent = (C, key, text, state) => { C.draft(key, { text }); const b = C.send(key, { title: 'x', to: 't1' }); C.edit(b.id, (x) => { x.state = state || 'done'; }); return b.id; };
+  const book = (P) => `sheet:${path.join(P.dir, 'Sheets', 'Stock.xlsx')}`;
+  const c1 = sent(MC, 'design:Cart', 'Bigger', 'done'), c2 = sent(MC, book(mac), 'Add a row'), c3 = sent(MC, 'design:Home', 'At it', 'working'), c4 = sent(SC, 'design:Cart', 'Theirs');
+  const app = sent(MC, 'app:tally', 'Blue'); MC.edit(app, (x) => { x.edits = { files: true }; x.root = '/made-up'; });
+  const pic = 'ab'.repeat(8); fs.mkdirSync(MC.picDir, { recursive: true }); fs.writeFileSync(path.join(MC.picDir, `${pic}.png`), 'png');
+  const d1 = MC.draft('note:Ideas/Both.md', { text: 'Shorter', pic }); MC.pick('design:Home', 't1');
   await new Promise((r) => setTimeout(r, 600)); srv.told.length = 0;
 
   let r = await go('to');
@@ -63,13 +78,21 @@ function pylon(name, id) {
   ok(S.designs.list().map((d) => d.title).sort().join() === 'Cart,Cart (from Mac),Home' && read(srv, 'Designs/Cart (from Mac)/boards/a.html') === '<p>Cart' && read(srv, 'Designs/Cart/boards/a.html') === null, `designs: ${S.designs.list().map((d) => d.title)}`);
   ok((srv.made.get('design|shop-2|Home') || {}).task === 't1', 'who made a design');
   ok(read(srv, 'Files/Bills/may.txt') === 'May: 12 euros' && S.files.folderRow('Bills').about === 'What was paid', 'a file, and what its folder is for');
-  ok(read(srv, 'Files/Bills/.env') === null && read(srv, 'Files/plain.txt') === null && r.left.filter((x) => x.why === 'key').length === 2, `a file with a key went along, or wasn't named: ${JSON.stringify(r.left)}`);
+  ok(read(srv, 'Files/Bills/.env') === null && read(srv, 'Files/plain.txt') === null && r.left.filter((x) => x.why === 'key' && x.p.startsWith('Files/')).length === 2, `a file with a key went along, or wasn't named: ${JSON.stringify(r.left)}`);
   ok(same(S.apps.items('tally'), { a: { n: 1 } }) && read(srv, 'Apps/tally/data/n.json') === '1' && read(srv, 'Apps/tally/.pylon/local.json') === null, 'an app');
   ok(S.calendar.entries.map((e) => e.title).sort().join() === 'Call,Day off,Fair,Server’s own' && S.calendar.cal('work').name === 'Shop work', `the calendar: ${S.calendar.entries.map((e) => e.title)}`);
   ok(['Downloads', 'What’s pinned'].every((x) => r.stays.includes(x)) && r.stays.some((x) => /^Which connection/.test(x)), `what stays: ${r.stays}`);
   ok(read(srv, 'Downloads/x.zip') === null && read(srv, 'Designs/.trash/Old/design.json') === null, 'something went that stays');
   await new Promise((r) => setTimeout(r, 700));
   ok(!srv.told.length, `hooks were told of notes that came: ${srv.told}`);
+
+  ok(read(srv, 'Photos/may/a.jpg') === 'jpg' && read(srv, 'Photos/there.txt') === 'there' && read(srv, 'Photos/.claude/own.md') === 'own' && read(srv, 'Photos/x.tmp') === 'tmp' && read(srv, 'Agents/Old/Memory.md') === 'old', 'another folder');
+  ok(read(srv, 'loose.txt') === 'loose there' && read(srv, 'loose (from Mac).txt') === 'loose', 'a loose file by the same name');
+  ok(read(srv, 'Agents/Ann/Memory.md') === null && read(srv, 'Memory.md') === null && read(srv, '.pylon/workspace.json') === null, 'what goes another way, or is Pylon’s own, went');
+  ok(read(srv, 'Photos/.env') === null && read(srv, 'Photos/list.txt') === null && read(srv, 'Photos/node_modules/x/i.js') === null && ['Photos/.env key', 'Photos/list.txt key', 'Photos/node_modules again'].every((x) => r.left.some((y) => `${y.p} ${y.why}` === x)), `keys and what’s fetched, in another folder: ${JSON.stringify(r.left)}`);
+  ok((SC.get(c1) || {}).key === 'design:Cart (from Mac)' && SC.get(c4).key === 'design:Cart' && (SC.get(c2) || {}).key === book(srv), `what comments are on: ${SC.list.map((b) => b.key)}`);
+  ok(!SC.get(c3) && says(SC, 'note:Ideas/Both.md') === 'Shorter' && fs.existsSync(path.join(SC.picDir, `${pic}.png`)) && SC.to['design:Home'].id === 't1' && SC.last[book(srv)] === 1, 'a draft, its picture, who was picked; one still worked on waits');
+  ok(!SC.get(app).edits && r.stays.some((x) => /^Undo/.test(x)) && r.stays.some((x) => /^A comment an agent/.test(x)) && !r.stays.some((x) => /^(Comments|Other folders)/.test(x)), `what stays of comments: ${r.stays}`);
 
   // Nothing changed: nothing is there twice.
   r = await go('to');
@@ -82,7 +105,14 @@ function pylon(name, id) {
   await M.sheets.get(M.sheets.resolve('Stock'));
   fs.rmSync(path.join(srv.dir, 'Files/Bills/may.txt')); write(srv, 'Files/Bills/June.txt', 'June'); await S.files.scan();
   S.calendar.change(fair.id, { title: 'Fair, there' }); M.calendar.change(fair.id, { title: 'Fair, here' }); S.calendar.change(call.id, { start: '2027-02-02T11:00' }); S.calendar.remove(off.id);
+  MC.edit(c3, (x) => { x.state = 'done'; }); MC.edit(c1, (x) => { x.seen = true; }); SC.edit(c1, (x) => { x.undone = 5; }); SC.edit(app, (x) => { x.seen = true; });
+  MC.draft('note:Ideas/Both.md', { id: d1.id, text: 'Shorter, here' }); SC.draft('note:Ideas/Both.md', { id: d1.id, text: 'Shorter, there' }); const c5 = sent(SC, 'design:Cart (from Mac)', 'On ours'), d2 = SC.draft('design:Home', { text: 'New there' });
+  write(srv, 'Photos/may/a.jpg', 'changed there'); fs.rmSync(path.join(srv.dir, 'Photos/x.tmp')); write(mac, 'Photos/here.txt', 'here');
   r = await go('back');
+  ok(MC.get(c1).key === 'design:Cart' && MC.get(c1).seen && MC.get(c1).undone === 5 && MC.get(c5).key === 'design:Cart' && MC.get(c4).key === 'design:Cart (from Server)', `comments, back: ${MC.list.map((b) => b.key)}`);
+  ok(MC.get(app).seen && MC.get(app).edits.files && MC.get(app).root === '/made-up', 'Undo here after a comment came back');
+  ok(MC.get(c3) && says(MC, 'note:Ideas/Both.md') === 'Shorter, here' && says(MC, 'note:Ideas/Both (from Server).md') === 'Shorter, there' && r.said.length === 1 && says(MC, 'design:Home (from Server)') === 'New there' && d2, `drafts, back: ${JSON.stringify(MC.drafts)}`);
+  ok(read(mac, 'Photos/may/a.jpg') === 'changed there' && read(mac, 'Photos/x.tmp') === null && read(mac, 'Photos/here.txt') === 'here' && read(mac, 'Photos/.env') === 'X=made-up' && read(mac, 'Photos/node_modules/x/i.js') === 'x' && read(mac, 'loose.txt') === 'loose' && read(mac, 'loose (from Server).txt') === 'loose there', 'another folder, back');
   ok(read(mac, 'Notes/Ideas/Both.md').includes('here') && read(mac, 'Notes/Ideas/Both (from Server).md').includes('there') && read(mac, 'Notes/New.md') === '# New' && M.notes.info('New.md').by === 'Codex', 'notes, back');
   ok(read(mac, 'Designs/Home/boards/a.html') === '<p>here' && read(mac, 'Designs/Home/boards/b.html') === null && read(mac, 'Designs/Home (from Server)/boards/a.html') === '<p>there' && read(mac, 'Designs/Home (from Server)/boards/b.html') === '<p>b' && read(mac, 'Designs/Home (from Server)/design.json').includes('Home (from Server)'), 'a design changed in both');
   ok(await cells(M) === 'Tea,9', `a sheet changed there, open here: ${await cells(M)}`);
@@ -94,10 +124,11 @@ function pylon(name, id) {
   // And again and again: each keeps its own under its name and has the other's beside it, once.
   await go('to'); await go('back');
   const all = async (P) => Object.entries((await T.list(P.dir)).files).filter(([f]) => !/\.xlsx$/.test(f)).map(([f, x]) => `${f} ${x.h}`).sort().join('\n');
-  const m1 = await all(mac), s1 = await all(srv), e1 = M.calendar.entries.length;
+  const m1 = await all(mac), s1 = await all(srv), e1 = M.calendar.entries.length, talk = (C) => JSON.stringify([C.list, C.drafts, C.last]), c11 = talk(MC), c12 = talk(SC);
+  ok(SC.get(c3) && MC.list.length === 6 && SC.list.length === 6 && says(SC, 'note:Ideas/Both.md') === 'Shorter, there' && says(SC, 'note:Ideas/Both (from Mac).md') === 'Shorter, here', `comments on both sides: ${MC.list.length}, ${SC.list.length}, ${says(SC, 'note:Ideas/Both.md')}`);
   ok(read(srv, 'Notes/Prices.md').includes('there before') && read(srv, 'Notes/Ideas/Both.md').includes('there') && read(srv, 'Notes/Ideas/Both (from Mac).md').includes('here') && read(mac, 'Notes/Ideas/Both.md').includes('here') && read(mac, 'Designs/Home/boards/a.html') === '<p>here' && read(srv, 'Designs/Home/boards/a.html') === '<p>there', 'one of the two came over the other later');
   for (const d of ['to', 'back', 'to']) { const x = await go(d); ok(!x.beside.length && !x.both.length, `${d} again, beside again: ${JSON.stringify(x.beside)} ${x.both}`); }
-  ok(await all(mac) === m1 && await all(srv) === s1 && M.calendar.entries.length === e1, 'nothing was changed, and still something moved');
+  ok(await all(mac) === m1 && await all(srv) === s1 && M.calendar.entries.length === e1 && talk(MC) === c11 && talk(SC) === c12, `nothing was changed, and still something moved: ${[await all(mac) === m1, await all(srv) === s1, M.calendar.entries.length === e1]}\n${c11}\n${talk(MC)}\n${c12}\n${talk(SC)}`);
 
   // Another Pylon that never had any of it: what's here isn't taken for gone.
   const two = pylon('Two', 'shop'), away = new Trips(mac.side, { pace: 10, name: () => 'Mac', closing: () => false, changed() {}, over() {}, far: async (p, a) => JSON.parse(JSON.stringify(await two.side.answer({ id: 'm1', name: 'Mac' }, a))) });

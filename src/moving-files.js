@@ -66,7 +66,7 @@ async function list(root, o = {}) {
     }
     if (!e.isFile()) { leave(rel, 0, 'other'); return; }
     const size = await fs.promises.lstat(p).then((s) => s.size, () => 0);
-    if (mayHoldKey(n) || (o.key && o.key(rel))) { leave(rel, size, 'key'); return; }
+    if (mayHoldKey(n) || (o.key && await o.key(rel))) { leave(rel, size, 'key'); return; }
     if (n === 'config' && /(^|\/)\.git(\/modules\/.*)?$/.test(path.dirname(rel)) && keyInConfig(await fs.promises.readFile(p, 'utf8').catch(() => ''))) { leave(rel, size, 'key'); return; }
     if (o.quick) { files[rel] = { s: size, h: '', m: 0 }; return; } // (only how much it is)
     try { files[rel] = await sumFile(p); if (o.times) files[rel].t = Math.round((await fs.promises.lstat(p)).mtimeMs); } catch (x) { leave(rel, size, 'unread'); }
