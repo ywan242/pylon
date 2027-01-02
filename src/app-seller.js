@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const KEEP = require('./keep');
 
 const sha = (x) => crypto.createHash('sha256').update(x).digest('hex');
+const same = (rel) => rel.normalize('NFC').toLowerCase(); // a Mac finds App.js as app.js too, and an é typed either way
 const PARTS = ['app.json', 'functions.js', 'page', 'assets']; // all it runs (not data/: nothing in there runs in such an app, apps-main.js, serve)
 
 class AppSeller {
@@ -47,7 +48,9 @@ class AppSeller {
   allowed(ws, cmd) { return Object.hasOwn(this.d.yes, `${ws}:${cmd}`); }
   sent(ws, cmd, rel, bytes) {
     const k = `${ws}:${cmd}`, y = this.d.yes[k];
-    if (!y || !this.others() || y.sums[rel] === sha(bytes)) return;
+    if (!y || !this.others()) return;
+    const sum = sha(bytes), name = same(rel);
+    if (Object.keys(y.sums).some((f) => y.sums[f] === sum && same(f) === name)) return;
     this.over(k); delete this.d.yes[k]; this.save();
   }
   // Pages that began to load before a yes, or before a wrong file was sent, can't use a later one. turn: taken as one begins to load.
