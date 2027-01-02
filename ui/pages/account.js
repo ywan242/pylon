@@ -84,7 +84,7 @@ document.addEventListener('input', (e) => {
   f.value = spaced(A.code);
   const to = Math.min(at, A.code.length); f.setSelectionRange(to + (to > 3 ? 1 : 0), to + (to > 3 ? 1 : 0));
   if (A.wrong && A.code !== was) { A.wrong = false; acctPut(); }
-  if (A.code.length === 6 && A.code !== was) acctDo('code').catch(() => {});
+  if (A.code.length === 6 && (A.code !== was || A.v.word === 'offline')) acctDo('code').catch(() => {}); // (offline: the same one pasted again is another try)
 });
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Enter' || e.isComposing) return;
