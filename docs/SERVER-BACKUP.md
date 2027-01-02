@@ -40,8 +40,11 @@ What runs as that user can be made to stand still by that user, so it has a time
 
 Copied while they're written, databases break. So those are copied first, to `~/.config/Pylon/backup-copies` (closed to
 agents), and the live ones left out: SQLite (cookies, `index.sqlite`, any of the user's) by its own backup, which waits
-for its turn; websites' storage (LevelDB) until no file came or went meanwhile. Chromium holds two others locked (`DIPS`,
-`declarative_performance_observer.db`), and makes them again. A cookie set in the last moments may not be on the disk yet.
+for its turn; websites' storage (LevelDB) until no file came or went meanwhile. Chromium keeps some locked for as long as
+it runs, so a turn never comes: two it makes again, and they're left out (`DIPS`, `declarative_performance_observer.db`);
+`QuotaManager`, the list of what websites keep, is copied as the file it is, with its `-wal`. Any locked database is, but only
+when no change was under way and two readings are the same; else it's tried again for ten seconds, and then the backup isn't ok
+(`scripts/check-backup-locked.js`). A cookie set in the last moments may not be on the disk yet.
 
 Put back, `<data>/server/put-back` says when that backup was made (`{ at, from }`), for Devices: one disconnected since then
 may be there again. `scripts/check-put-back.js` tries it.
