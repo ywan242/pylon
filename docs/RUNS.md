@@ -47,6 +47,9 @@ same way. A call that only reads is made again. One that
 changes something has a number, written down before it's made: asked for again after a restart, it's made if it wasn't begun,
 else the script gets a 409. The run's key is in `did.log`.
 
+What a command says is done is on disk before it says so (`onDisk`, src/commands-main.js): when it changed the tasks, they're
+written at once rather than within a second. When that fails, its answer says so.
+
 ## Messages
 
 A message is on disk before its sender hears "Sent" (`saveNow`). Handed to an agent in the middle of a turn, it stays in the

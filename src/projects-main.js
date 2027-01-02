@@ -25,7 +25,7 @@ const PH = require('./phone');
 //   instructions-main: writeStarts
 //   layout-main: pageBounds
 //   main: workspaces devices pylon apps conns visits guests improve
-//   messages-main: replyTask
+//   messages-main: replyTask saveNow
 //   phone-main: phoneTask
 //   run-main: isBusy taskRunners runTask
 //   sites-main: look
@@ -36,7 +36,7 @@ let filesLook, filesThink, workspaces, sendPages, devices, pylon, agentsLive, cl
   keysHere, apps, replyTask, conns, taskName, wsOfTask, ofPylon, visits, visitTasks, openTask, wsNow, switchWs, pushState,
   agentTeam, isBusy, agentMove, buildsPylon, look, pageBounds, accessOf, approve, onPylon, renameTask, writeStarts,
   pylonProject, taskRunners, guests, srcOf, isTask, param, showSource, forWhom, runTask, shareView, improve, openNow, waitsFor,
-  phoneTask, aiPaused, outside, staysOver, farAi;
+  phoneTask, aiPaused, outside, staysOver, farAi, saveNow;
 function take(o) {
   ({ filesLook = filesLook, filesThink = filesThink, workspaces = workspaces, sendPages = sendPages, devices = devices,
     pylon = pylon, agentsLive = agentsLive, closedFor = closedFor, sourcesShut = sourcesShut, pylonPlaces = pylonPlaces,
@@ -47,7 +47,7 @@ function take(o) {
     renameTask = renameTask, writeStarts = writeStarts, pylonProject = pylonProject, taskRunners = taskRunners, guests = guests,
     srcOf = srcOf, isTask = isTask, param = param, showSource = showSource, forWhom = forWhom, runTask = runTask,
     shareView = shareView, improve = improve, openNow = openNow, waitsFor = waitsFor, phoneTask = phoneTask, aiPaused = aiPaused, farAi = farAi,
-    outside = outside, staysOver = staysOver } = o);
+    outside = outside, staysOver = staysOver, saveNow = saveNow } = o);
 }
 
 // Projects (src/projects.js, docs/PROJECTS.md): a place with Resources, Code and its versions, and the agents
@@ -238,7 +238,7 @@ const team = () => theTeam || (theTeam = new (require('./team').Team)({
   rename: (id, name) => { name = name.replace(/[/\\:]/g, ' '); if (onPylon(conns.task(id))) askSaid(id, { name }); return renameTask(id, name).name; },
   about: (id, about) => { if (onPylon(conns.task(id))) askSaid(id, { about }); conns.updateTask(id, { about, starts: null }); pushState(); writeStarts(id); },
   move: (id, { lead, project }) => conns.updateTask(id, { moveTo: { lead, project } }),
-  moved: movesDue,
+  moved: () => { movesDue(); saveNow(); }, // (an edit that counts is kept: as Pylon opens, what it has counts, not the file)
 }));
 // Those that wait to be moved, each as soon as it can: after an edit of the file, and as a turn ends. One at work, or
 // with one at work in its team, waits when its project changes; one that goes under another waits for that one's own
