@@ -28,7 +28,7 @@ class Log {
     const l = this.held; this.held = [];
     for (const x of l) this.put(x);
   }
-  add(kind, text) { this.put(`${time()} ${kind} ${clean(logUrls(String(text).slice(0, 4000))).replace(/\n/g, '\n    ').slice(0, 3000)}\n`); }
+  add(kind, text) { this.put(`${time()} ${kind} ${clean(boundedLine(String(text))).replace(/\n/g, '\n    ').slice(0, 3000)}\n`); }
   put(s) {
     if (!this.file) { if (this.held.length < 500) this.held.push(s); return; }
     try {
@@ -52,7 +52,9 @@ const RULES = [
   [/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g, '(a private key)'],
   [/\b(authorization|(?:set-)?cookie)(\\?["']?\s*[:=]).*/gi, '$1$2 (hidden)'], // all of its line
   [new RegExp(`(${NAMED}["']?\\s*:\\s*[{[])[^}\\]]{0,2000}`, 'gi'), '$1 (hidden) '], // JSON, its value on a later line
-  [new RegExp(`(${NAMED})(\\\\?["']?\\s*[:=]).*`, 'gi'), '$1$2 (hidden)'],
+  [new RegExp(`(${NAMED})(\\\\?["']?\\s*[:=]).*`, 'gi'),
+    (all, name, sep) => name.endsWith('.js') && sep === ':' &&
+      /^\d{1,6}:\d{1,5}\)?$/.test(all.slice(name.length + 1)) ? all : name + sep + ' (hidden)'],
   [new RegExp(`(--?[\\w-]{0,40}${NAMED})\\s+\\S.*`, 'gi'), '$1 (hidden)'],
   [/\b([\w-]*_key|[A-Z_]*(?:AUTH|PIN)|session_?id)(\\?["']?\s*[:=]).*/g, '$1$2 (hidden)'],
   [/\b([A-Za-z]\w*_KEY|[Ss]ession_?[Ii]d|SESSION_?ID)(\\?["']?\s*[:=]).*/g, '$1$2 (hidden)'],
@@ -153,8 +155,14 @@ async function report(o) {
 }
 
 // Local diagnostics keep useful routes. Reports shared with another Mac keep only the host.
-// Bound the work before running the filters on the main thread. Keep the beginning
-// so a clipped URL still includes the part that identifies it as a URL.
-const logLine = (text) => clean(logUrls(text.slice(0, 4000)), true);
+// A partial key may be too short for the filter to recognize. Discard the
+// last word at the limit, including when the caller already clipped the line.
+function boundedLine(text) {
+  if (text.length < 4000) return logUrls(text);
+  let end = 4000;
+  while (end && !/\s/.test(text[end - 1])) end--;
+  return logUrls(text.slice(0, end)) + '…';
+}
+const logLine = (text) => clean(boundedLine(text), true);
 
 module.exports = { Log, clean, logLine, shape, wrong, failures, report };

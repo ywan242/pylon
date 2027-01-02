@@ -18,7 +18,22 @@ for (const text of [...more, 'Authorization: Bearer FAKE', '{"access_token":"FAK
   'ghp_' + 'FAKE'.repeat(6), 'eyJFAKEFAKEFAKE.eyJFAKEFAKEFAKE.FAKEFAKEFAKE']) assert(!logLine(text).includes('FAKE'), text);
 const stack = 'file:///Users/me/Application%20Support/auth/index.js:10:5';
 assert.equal(logLine(stack), stack);
+for (const file of ['passkeys-main.js', 'typed-secret.js']) {
+  const at = '    at run (/app/src/' + file + ':10:5)';
+  assert.equal(logLine(at), at);
+  assert(!logLine(at + ' FAKE').includes('FAKE'));
+}
 assert.equal(logLine(line), error(site + '/handoff'));
+for (const code of ['ENOENT', 'ECONNREFUSED', 'rate_limit_exceeded']) {
+  const text = JSON.stringify({ error: { code } });
+  assert.equal(logLine(text), text);
+}
+const sample = 'ghp_' + 'FAKE'.repeat(9);
+for (let n = 1; n <= sample.length; n++) {
+  const text = 'word '.repeat(800).slice(0, 4000 - n) + sample;
+  assert(!logLine(text).includes('FAKE'));
+  assert(!logLine(text.slice(0, 4000)).includes('FAKE'));
+}
 for (const s of ['\\', 'a-b_', 'ab.cd.']) assert(logLine(s.repeat(200000 / s.length)).length <= 4000);
 assert(!logLine(' '.repeat(3950) + site + '/cb?code=FAKE' + 'x'.repeat(5000)).includes('FAKE'));
 assert.equal(logUrls(line), error(site + '/handoff'));
