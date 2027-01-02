@@ -66,7 +66,7 @@ class Devices extends EventEmitter {
       // (When it ends, never the link itself: this goes to many places.)
       link: this.data.link ? { until: this.data.link.until } : null,
       devices: this.data.devices.map((d) => ({ id: d.id, name: d.name, phone: d.kind === 'phone', last: d.last || 0, now: on.some((s) => s.id === d.id) })),
-      homes: this.data.homes.map((h) => ({ id: h.id, name: h.name, last: h.last || 0 })) };
+      homes: this.data.homes.map((h) => ({ id: h.id, name: h.name, last: h.last || 0, cloud: !!h.cloud })) };
   }
   // Only while it's plugged in: so agents keep working, and devices can reach it. The screen sleeps.
   awake() {
@@ -236,9 +236,11 @@ class Devices extends EventEmitter {
     } finally { if (this.joining === stop) this.joining = null; }
   }
   // The user's own Pylon in the cloud (cloud-pylon.js): they ordered it, so nothing is asked. It never ends a connecting of theirs. → its id here
-  async cloudJoin(L, cloud) {
+  // It's called as they ordered it, whatever its machine calls itself.
+  async cloudJoin(L, cloud, name) {
     if (this.shut || !this.o.safe.isEncryptionAvailable()) throw Object.assign(new Error('No Keychain.'), { code: 'shut' });
-    return this.joined(await joinLink(L, { name: this.name(), kind: 'mac' }), false, cloud).id;
+    const r = await joinLink(L, { name: this.name(), kind: 'mac' });
+    return this.joined({ ...r, name: name || r.name }, false, cloud).id;
   }
   joinEnd() { if (this.joining) this.joining.abort(); this.joining = null; return true; }
   forget(id) {
@@ -260,7 +262,7 @@ class Devices extends EventEmitter {
     const bounds = (this.there ? this.there.win : win).getBounds();
     if (this.there) await this.close();
     const T = this.there = new There(Object.assign({ home: h, bounds, said, waits: this.waitsOf(h) }, this.o.there));
-    T.on('reached', (name) => { if (name) h.name = name; this.save(); this.emit('reached', h); });
+    T.on('reached', (name) => { if (name && !h.cloud) h.name = name; this.save(); this.emit('reached', h); });
     T.on('bye', () => { if (this.there === T) this.byeOf(h); });
     T.on('unreached', () => { if (this.there === T) { this.showHere(true); this.o.say(`${h.name} can’t be reached.`); } });
     T.on('close', () => this.o.close());

@@ -35,7 +35,7 @@ function setUp(o) {
   const D = o.devices, kept = new Kept({ file: file('cloud-pylons.sealed'), safe: o.safe });
   const keys = new Keys({ kept, tell: o.tell, has: (id) => !!D.homeOf(id), ask: async (...a) => (await D.ask(...a)).got });
   pylons = new Pylons({ account, cloud, asks, kept, keys, tell: o.tell, toast: o.toast, listen: () => events.look(),
-    devices: { read: (text) => (D.linkOpened(text) || {}).L || null, join: (L, id) => D.cloudJoin(L, id), has: (id) => !!D.homeOf(id), by: (id) => (D.data.homes.find((h) => h.cloud === id) || {}).id || '', show: (id) => D.show(id) } });
+    devices: { read: (text) => (D.linkOpened(text) || {}).L || null, join: (L, id, name) => D.cloudJoin(L, id, name), has: (id) => !!D.homeOf(id), by: (id) => (D.data.homes.find((h) => h.cloud === id) || {}).id || '', show: (id) => D.show(id) } });
   D.on('reached', (h) => keys.reached(h));
   it = { account, cloud, opener, events, pylons, cmd: commands({ pylons, account, cloud, opener, asks, open, reach: o.reach, ordered: (id, task) => events.ordered(id, task) }) };
   setTimeout(() => { events.look(); pylons.changed(); keys.start(); }, 10000).unref(); // (once Pylon is up: the conversations with a card are there then)

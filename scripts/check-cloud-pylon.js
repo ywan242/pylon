@@ -101,11 +101,11 @@ function mac(cloud, name, { at = path.join(dir, name), cards } = {}) {
   const keys = new Keys({ kept, again: 30, tell() {}, has: (id) => homes.some((h) => h.id === id), ask: async (id, fn, a) => { it.asked++; const h = homes.find((x) => x.id === id); if (!m(h).devices.has(h.device)) throw new Error('not reached'); return m(h).keys.answer({ id: h.device }, a); } });
   const pylons = new Pylons({ account, cloud: api, asks: makeAsks({ account, cloud: api, open: async () => {}, cards }), kept, keys, tell() {}, toast: (t) => toasts.push(t), listen() {}, retry: 20,
     devices: { read: (t) => (/^link-/.test(t) ? t : null), has: (id) => homes.some((h) => h.id === id), by: (id) => (homes.find((h) => h.cloud === id) || {}).id || '', show() {},
-      async join(once, id) {
+      async join(once, id, name) {
         if (it.noNet) throw Object.assign(new Error('no answer'), { code: 'silent' });
         const c = Object.values(cloud.machines).find((x) => x.once === once);
         if (!c) throw Object.assign(new Error('used'), { code: 'used' });
-        c.once = ''; c.sealed = ''; const h = { id: crypto.randomBytes(6).toString('hex'), cloud: id, server: c.server, device: crypto.randomBytes(6).toString('hex') };
+        c.once = ''; c.sealed = ''; const h = { id: crypto.randomBytes(6).toString('hex'), name, cloud: id, server: c.server, device: crypto.randomBytes(6).toString('hex') };
         c.devices.add(h.device); homes.push(h); fs.writeFileSync(homesFile, JSON.stringify(homes)); return h.id;
       } } });
   // (Closed: its clocks stop too.)
@@ -129,7 +129,7 @@ const TESTS = {
     await until(() => row(a, 'home'), 'the look'); assert.deepStrictEqual([row(a, 'home').state, row(a, 'home').step], ['setting_up', 'system']); plain(a);
     t.m.link(); a.pylons.heard({ what: 'ready', id: t.id });
     await until(() => a.homes.length, 'connecting'); await until(() => a.toasts.length, 'the toast');
-    assert(!a.kept.data.machines[0].priv, 'the half is thrown away'); running(c, 'home');
+    assert(!a.kept.data.machines[0].priv, 'the half is thrown away'); assert.strictEqual(a.homes[0].name, 'home', 'the name it was ordered with'); running(c, 'home');
     await until(() => a.kept.data.keys.length, 'a key'); assert.strictEqual(a.kept.data.keys[0].given, false);
     t.m.root_(); await until(() => a.kept.data.keys[0].given, 'the key taken');
     assert.deepStrictEqual([...t.m.opens], [`mac-${a.homes[0].device} ${a.kept.data.keys[0].key}`]);

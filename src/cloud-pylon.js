@@ -17,7 +17,7 @@ const KEPT = 7 * 86400000; // an order nothing was heard of (cloud.js keeps its 
 class Pylons {
   // o: { account, cloud, asks: cloud-asks.js's, kept, keys: cloud-keys.js's, tell(), toast(text), listen(): Cloud's events are wanted now,
   //   open(r): a page of Payment's in the browser, retry: ms (tests),
-  //   devices: { read(text) → a link or null, join(link, id) → the connection, throws with code, has(home), by(id): made for that thing, show(home) } }
+  //   devices: { read(text) → a link or null, join(link, id, name) → the connection, throws with code, has(home), by(id): made for that thing, show(home) } }
   constructor(o) {
     this.o = o; this.seen = new Map(); this.said = new Map(); this.going = new Map(); this.joins = new Set(); this.waited = new Waited();
     this.down = ''; this.at = 0; this.timer = null; this.looking = null; this.again = false; this.me = '';
@@ -142,7 +142,7 @@ class Pylons {
       try { got = JSON.parse(SEAL.open(link.sealed, m.priv)) || {}; L = this.o.devices.read(String(got.link || '')); } catch (e) { /* changed on its way */ }
       if (!L) { if (Date.now() - (m.relinked || 0) >= LOST) m.fault = 'bad_link'; await this.relink(m); return; } // (after a new link was asked for, the old one may show a while)
       m.fault = '';
-      try { this.connected(m, await this.o.devices.join(L, m.id)); this.o.toast(`${m.name} is ready.`); } catch (e) {
+      try { this.connected(m, await this.o.devices.join(L, m.id, m.name)); this.o.toast(`${m.name} is ready.`); } catch (e) {
         if (!e.code) throw e;
         m.fault = e.code; if (e.code === 'used') m.used = mark; // (not answering yet, no internet here, or its day is over and a new one comes: again)
         this.save();

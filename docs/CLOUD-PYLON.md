@@ -23,6 +23,8 @@ There's no screen yet: what one needs is below.
 - Connected: the private half is thrown away. Lost before that: a new half, and the machine is asked for a new link (at most every ten
   minutes). Cloud refuses it once a device is connected (`has_device`), and gives a link only to the Pylon that ordered.
 - The user's window stays where it is: a toast says it's ready.
+- From then on it's one more device, like another Mac (docs/DEVICES.md: the menu, offline, notices), under the name it was ordered with.
+  `homes` in the devices' view marks it with `cloud: true`. Its agents are seen only there, never among this Mac's.
 
 ## Keys to the backups
 
