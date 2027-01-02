@@ -25,8 +25,11 @@ gives it out on Linux, so its callers don't know the difference.
 - A path that isn't there can't be closed. `~/.ssh` is made first; others are left out until the next turn.
 - What makes a picture or a sound for an agent (`src/maker-linux.js`) gets that agent's words, so its box begins with nothing
   and has only what's put in: `/usr`, a few files of `/etc`, Codex's program, its working folder and a home made for that
-  one time. The network is open, as on a Mac: what listens on the server itself is as near as it is there. Its copy of the sign-in lacks what
-  renews it: Codex renews it before, outside (`fresh`). A picture is taken out only from where it really is, and only when
+  one time. The network is open, as on a Mac: what listens on the server itself is as near as it is there. Of the sign-in it gets
+  what one turn needs (`lent`: a list of what goes in), without what renews it: Codex does that before, outside (`fresh`).
+  A key never ends, so with one nothing is made. All of it is in `<data>/maker` (`src/maker-place.js`), closed to agents as all of
+  Pylon's data is, and what Pylon saves on the way too: in `/tmp` an agent could read the sign-in, or put a link in a
+  sound's place. It's emptied when Pylon starts. A picture is taken out only from where it really is, and only when
   it is one. Gemini isn't there yet.
 
 ## The screen

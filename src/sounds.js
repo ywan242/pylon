@@ -8,6 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const MAKER = require('./maker');
+const PLACE = require('./maker-place');
 const LINUX = process.platform === 'linux' ? require('./sound-linux') : null; // (a Mac has afconvert)
 
 const LONGEST = 180, TAKES = 4, MOST = 116e6; // seconds in one sound; takes at once; bytes (the plugin's own limit)
@@ -90,15 +91,17 @@ function setUp({ findCodex, codexAuth, liveModel }) {
   }
   async function ready() {
     const c = await findCodex();
-    return { installed: !!c.ok, signedIn: !!(c.ok && (await codexAuth().catch(() => ({}))).signedIn) };
+    const a = c.ok ? await codexAuth().catch(() => ({})) : {};
+    return MAKER.keyOnly(a) ? { installed: true, signedIn: false, key: true } : { installed: !!c.ok, signedIn: !!a.signedIn };
   }
   // Makes it and saves it as out (.wav or .m4a); more takes: <name>-2 and so on. o: { seconds, say, takes, signal }.
   async function make(what, out, o) {
     const t0 = Date.now(), r = await ready();
+    if (r.key) throw new Error(MAKER.NO_KEY);
     if (!r.signedIn) throw new Error(r.installed ? 'Sounds need Codex signed in with ChatGPT (Settings › AI), on a paid plan.' : `Sounds are made through Codex, which isn’t on ${require('./where').HERE}: install it in Settings › AI, and sign in with ChatGPT.`);
     if (LINUX && /\.m4a$/i.test(out) && !LINUX.ready()) throw new Error(LINUX.NONE); // (before it's made and paid for)
     // dir is what it works in; what Pylon saves on the way goes where it can't put anything in the way.
-    const c = await findCodex(), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pylon-sound-')), own = fs.mkdtempSync(path.join(os.tmpdir(), 'pylon-sound-'));
+    const c = await findCodex(), dir = PLACE.folder('pylon-sound-'), own = PLACE.folder('pylon-sound-');
     try {
       // Somewhere it can be saved, before it's made and paid for.
       try { fs.mkdirSync(path.dirname(out), { recursive: true }); fs.accessSync(path.dirname(out), fs.constants.W_OK); } catch (e) { throw new Error(`Couldn’t save it at ${out}.`); }

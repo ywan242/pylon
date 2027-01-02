@@ -8,6 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const MAKER = require('./maker');
+const PLACE = require('./maker-place');
 const { server } = require('./where');
 
 const SOURCES = {
@@ -69,7 +70,7 @@ function setUp({ findCodex, codexAuth, liveModel, findAgy, agyAuth, settings }) 
     const [x, g] = await Promise.all([findCodex(), server ? {} : findAgy()]); // (Gemini: not on a server yet, maker.js)
     const [xa, ga] = await Promise.all([x.ok ? codexAuth().catch(() => ({})) : {}, g.ok ? agyAuth().catch(() => ({})) : {}]);
     return {
-      openai: { installed: !!x.ok, signedIn: !!(x.ok && xa.signedIn) },
+      openai: Object.assign({ installed: !!x.ok, signedIn: !!(x.ok && xa.signedIn) }, MAKER.keyOnly(xa) ? { signedIn: false, key: true } : {}),
       nanobanana: Object.assign({ installed: !!g.ok, signedIn: !!(g.ok && ga.signedIn) }, server ? { no: true } : {}),
     };
   }
@@ -122,7 +123,7 @@ function setUp({ findCodex, codexAuth, liveModel, findAgy, agyAuth, settings }) 
     fs.mkdirSync(path.dirname(out), { recursive: true });
     if (was === want) { const to = PICS.test(out) ? out : `${out}.${was === 'jpeg' ? 'jpg' : was}`; fs.copyFileSync(from, to); return to; }
     if (want !== 'webp') {
-      const tmp = path.join(os.tmpdir(), `pylon-as-${process.pid}-${Date.now()}.${want}`);
+      const tmp = path.join(server ? path.dirname(from) : os.tmpdir(), `pylon-as-${process.pid}-${Date.now()}.${want}`);
       const ok = await new Promise((res) => execFile(...require('./convert').picture(from, tmp, { kind: want }), { timeout: 60000 }, (e) => res(!e && fs.existsSync(tmp))));
       if (ok) { fs.copyFileSync(tmp, out); fs.rmSync(tmp, { force: true }); return out; }
     }
@@ -141,11 +142,12 @@ function setUp({ findCodex, codexAuth, liveModel, findAgy, agyAuth, settings }) 
     prompt = String(prompt || '').trim().slice(0, 4000);
     if (!prompt) throw new Error('Say what the picture shows.');
     const order = await pick(o.with);
+    if (!order.length && (await ready()).openai.key) throw new Error(MAKER.NO_KEY);
     if (!order.length) throw new Error(!server ? 'No image maker is ready: sign in to Codex (ChatGPT) or Antigravity (Google) in Settings › AI.'
       : (await ready()).openai.signedIn ? `${MAKER.NO_GEMINI} Settings › AI says to use it: choose ChatGPT or Automatic there.` : `No image maker is ready: sign in to ChatGPT in Settings › AI. ${MAKER.NO_GEMINI}`);
     const tried = [];
     for (const k of order) {
-      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pylon-image-'));
+      const dir = PLACE.folder('pylon-image-');
       let r = {};
       try {
         const started = Date.now();

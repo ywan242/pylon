@@ -2,7 +2,6 @@
 // A sound as the conversation shows it: how long it is and its shape (BARS loudness values, 0 to 1), worked out
 // once per file with macOS's own afconvert (on a server: sound-linux.js); and a small copy of it for a phone.
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
@@ -23,7 +22,7 @@ function asIs(b) {
 
 // A folder for what's made on the way, gone after.
 async function aside(fn) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pylon-sound-'));
+  const dir = require('./maker-place').folder('pylon-sound-');
   try { return await fn(path.join(dir, crypto.randomBytes(6).toString('hex'))); } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 // Where the samples are in a WAV file: past whatever else it says about itself.

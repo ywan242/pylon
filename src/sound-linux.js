@@ -16,7 +16,7 @@ function make(from, to, as) {
   return new Promise((ok, no) => {
     const f = ffmpeg();
     if (!f) { no(Object.assign(new Error(NONE), { missing: true })); return; }
-    const [c, a] = BELT.wrapHelper(f, ['-v', 'error', '-nostdin', '-y', '-protocol_whitelist', 'file', '-i', '/proc/self/fd/0', '-map', '0:a:0', '-map_metadata', '-1', ...as, '/proc/self/fd/1'], { closed: [os.homedir(), os.tmpdir()], open: [f], writes: [] });
+    const [c, a] = BELT.wrapHelper(f, ['-v', 'error', '-nostdin', '-y', '-protocol_whitelist', 'file', '-i', '/proc/self/fd/0', '-map', '0:a:0', '-map_metadata', '-1', ...as, '/proc/self/fd/1'], { closed: [os.homedir(), os.tmpdir(), ...require('./maker-place').closed()], open: [f], writes: [] });
     execFile('/bin/sh', ['-c', PIPE, 'sound', from, to, c, ...a], { timeout: 60000 }, (e) => (e ? no(new Error('It can’t be read as a sound.')) : ok()));
   });
 }

@@ -130,7 +130,7 @@ function forCodex(asks) {
   const may = (d) => { try { fs.accessSync(d, fs.constants.W_OK); return fs.statSync(d).isDirectory(); } catch (e) { return false; } };
   const in1 = (d) => { try { return fs.readdirSync(d).map((n) => path.join(d, n)); } catch (e) { return []; } };
   const writes = asks ? [] : [os.homedir(), os.tmpdir(), ...in1('/').filter((d) => !/^\/(proc|dev|sys|run)$/.test(d)), ...['/mnt', '/media', '/srv', '/opt', '/var'].flatMap(in1)].filter(may).map(KEEP.real);
-  const shut = [signedFile('codex')].concat(asks ? signedFile('claude') : []).filter(kind).map(KEEP.real);
+  const shut = [signedFile('codex')].concat(asks ? [signedFile('claude'), ...require('./maker-place').closed()] : []).filter(kind).map(KEEP.real);
   const all = Object.fromEntries([[':root', 'read'], ...writes.map((d) => [d, 'write']), ...shut.map((p) => [p, 'none'])]);
   const q = JSON.stringify;
   return ['-c', 'approval_policy="never"', '-c', 'default_permissions="pylon"', '-c', `permissions.pylon.filesystem={${Object.entries(all).map(([k, v]) => `${q(k)}=${q(v)}`).join(',')}}`, '-c', `permissions.pylon.network={enabled=${!asks}}`];

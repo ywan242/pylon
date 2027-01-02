@@ -4,14 +4,13 @@
 // picture is made in, and a home folder made for this one time. The network is open, as on a Mac: the AI is there.
 //
 // An AI's sign-in is a file here, and whoever holds all of it is signed in as the person for good. So the box gets a copy
-// without the part that renews it. Renewing is Codex's own work, before, outside of the box and without the other
-// agent's words (fresh); what's written in the copy goes nowhere.
+// of what one turn needs, without what renews it, and never a key. Renewing is Codex's own work, before, outside of the
+// box and without the other agent's words (fresh); what's written in the copy goes nowhere. Where it is: maker-place.js.
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { execFileSync } = require('child_process');
 const BELT = require('./bubble');
+const PLACE = require('./maker-place');
 const { kindOf } = require('./convert-linux');
 
 const O = fs.constants, WHOLE = 64e6;
@@ -66,17 +65,19 @@ async function fresh(c, home) {
   if (!t || t - Date.now() > SOON) return;
   try { await require('./codex-account').account(c, true); } catch (e) { console.error('Renewing Codex’s sign-in:', e.message); }
 }
-// The sign-in without what renews it, wherever in it that stands.
+// What the box gets of it: only what's named here, which a turn needs and which ends by itself within days. So a key, which
+// doesn't end, stays out, and so does anything a later Codex keeps there. null: there's no such sign-in in it.
 function lent(s) {
-  const cut = (v) => (Array.isArray(v) ? v.map(cut) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, /refresh_?token/i.test(k) ? 'not-here' : cut(x)])) : v);
-  const o = cut(s);
-  if (o.tokens) o.last_refresh = new Date().toISOString(); // (else an old one makes it try to renew)
-  return o;
+  const t = (s && s.tokens) || {}, text = (v) => (typeof v === 'string' ? v : undefined), mode = text(s && s.auth_mode);
+  if (!text(t.access_token) || !ends(s) || (mode && !/^chatgpt/i.test(mode))) return null;
+  return { auth_mode: mode, OPENAI_API_KEY: null, tokens: { id_token: text(t.id_token), access_token: t.access_token, refresh_token: 'not-here', account_id: text(t.account_id) },
+    last_refresh: new Date().toISOString() }; // (an old one makes it try to renew)
 }
+const NO_KEY = 'Codex is signed in with an API key, and with that a server makes no pictures or sounds. Run “codex logout” in a terminal, then sign in to ChatGPT in Settings › AI.';
 function signInto(home, from) {
-  const s = readSign(from);
-  if (!s) throw plain('It needs signing in to ChatGPT, in Settings › AI.');
-  fs.writeFileSync(path.join(home, 'auth.json'), JSON.stringify(lent(s)), { mode: 0o600, flag: 'wx' });
+  const s = readSign(from), l = lent(s);
+  if (!l) throw plain(s && (s.OPENAI_API_KEY || /api_?key/i.test(s.auth_mode)) ? NO_KEY : 'It needs signing in to ChatGPT, in Settings › AI.');
+  fs.writeFileSync(path.join(home, 'auth.json'), JSON.stringify(l), { mode: 0o600, flag: 'wx' });
 }
 
 /* ---------- What comes out ---------- */
@@ -102,19 +103,12 @@ function picture(file, root, to) {
   return f + k;
 }
 
-// A folder the box wrote in, taken away: also one it closed to everybody.
-function gone(d) {
-  try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 3 }); return; } catch (e) { /* below */ }
-  try { execFileSync('/bin/chmod', ['-R', 'u+rwx', d], { stdio: 'ignore' }); } catch (e) { /* as far as it got */ }
-  try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 3 }); } catch (e) { console.error('Taking away a picture’s folder:', e.message); }
-}
-
 // Codex, shut in: { cmd, args, env } to start it with, home (where it keeps what it makes), picture(file) and end(), which
 // takes all of it away.
 function codex(c, args, dir, needs, from) {
-  const tmp = fs.realpathSync(os.tmpdir()), home = fs.mkdtempSync(path.join(tmp, 'pylon-maker-')), out = fs.mkdtempSync(path.join(tmp, 'pylon-made-'));
+  const home = PLACE.folder('home-'), out = PLACE.folder('made-');
   dir = fs.realpathSync(dir);
-  const end = () => [home, out, dir].forEach(gone);
+  const end = () => [home, out, dir].forEach(PLACE.gone);
   try {
     signInto(home, from);
     const env = Object.assign(envFor(c.env, home, dir), { CODEX_HOME: home });
@@ -124,4 +118,4 @@ function codex(c, args, dir, needs, from) {
   } catch (e) { end(); throw e; }
 }
 
-module.exports = { codex, fresh, box, read, picture, lent, ends, plain };
+module.exports = { codex, fresh, box, read, picture, lent, ends, plain, NO_KEY };

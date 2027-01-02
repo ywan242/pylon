@@ -26,7 +26,7 @@ const PROGRAMS = {
 const AGAIN = /^(Cache|Code Cache|GPUCache|GPUPersistentCache|Dawn\w*Cache|Shared Dictionary|blob_storage|Crashpad|Dictionaries|DIPS(-\w+)?|Trust Tokens(-\w+)?|declarative_performance_observer\.db(-\w+)?|Singleton\w+|LOCK|DevToolsActivePort)$/;
 // And Pylon: small pictures, how pyl reaches the one that runs now, what it says to root (src/on-server.js),
 // and agents at work now (src/holder.js): put back, they're cut off, and told so.
-const OURS = new Set(['thumbs', 'connect.json', 'server', 'runs']);
+const OURS = new Set(['thumbs', 'connect.json', 'server', 'runs', 'maker']);
 // Signed in to on a page, these are sign-ins to Claude and Codex too: their cookies stay behind.
 const SIGN_INS = ['claude.ai', 'claude.com', 'anthropic.com', 'chatgpt.com', 'openai.com'];
 

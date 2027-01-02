@@ -69,6 +69,8 @@ function codex(c, dir, o) {
 const fresh = (c) => (LINUX ? LINUX.fresh(c, codexHome(c)) : Promise.resolve());
 
 // Gemini isn't signed in on a server yet (docs/SERVER-SIGNIN.md), so there's no box for it.
+// With an API key there's nothing that could be lent to the box: it never ends. a: codexAuth's answer.
+const keyOnly = (a) => !!(LINUX && a && a.signedIn && a.method === 'API key');
 const NO_GEMINI = 'Gemini can’t make pictures on a server yet.';
 // Gemini (agy) with its picture tool: files, commands, pages and servers all refused, whatever its settings allow. In its
 // own process: a server it shares with the user's other sessions would be outside the sandbox.
@@ -106,4 +108,4 @@ function why(answer, printed) {
   if (/polic(y|ies)|blocked|refus|not allowed|denied|can.t help|cannot|can.t|copyright|safety/i.test(t)) return 'It was turned down: ask for something else.';
   return '';
 }
-module.exports = { codex, fresh, codexHome, NO_GEMINI, agy, agyPics, shut, rules, why, answerOf };
+module.exports = { codex, fresh, keyOnly, NO_KEY: LINUX ? LINUX.NO_KEY : '', codexHome, NO_GEMINI, agy, agyPics, shut, rules, why, answerOf };
