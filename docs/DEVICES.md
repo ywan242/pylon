@@ -33,6 +33,9 @@ Worth knowing when you change something:
 - `sendPages` reaches every open screen, `pagesHere` only the one that asked. Something that changed
   for everyone: `SCR.each(fn)`. An app's open pages: `src/app-pages.js`, on every screen that shows its workspace. Work that goes on after what asked for it (an agent's run): `outside(fn)`,
   or it stays in that screen.
+- An app's page says its app and not its workspace, and what the copy here loads is asked from outside any screen. So on a
+  device's screen, and an agent's, it's in a store of its own that says the workspace (`storeOf` in `src/apps-main.js`);
+  what's opened from it that's no app's page is not.
 - A card that asks shows on every screen with its task. The first answer counts; the others say who
   answered (`answered`). Send the card's id with an answer (`q`), so a late click does nothing.
 - A website's tab is always the home's (`ensureWebTab`, `SCR.here.tabs`), also when a device's click is what asks:

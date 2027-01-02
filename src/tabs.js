@@ -637,7 +637,7 @@ class Tab {
 
 const LATE_AT_ONCE = 3, LATE_MS = 3000; // tabs brought back: how many load at once, and how long one holds up the next
 class TabManager {
-  constructor({ win, onChange, onActivate, onSelect, stays, onNavigate, onVisit, onLoaded, onFavicon, onPasskey, touchID, background, inherit, radius, place, onPlaced, onClosed, onEmpty, onAway, onBack, along, partitionOf, onSession, mayShow, onScreen, prefix, made, webAs }) {
+  constructor({ win, onChange, onActivate, onSelect, stays, onNavigate, onVisit, onLoaded, onFavicon, onPasskey, touchID, background, inherit, radius, place, onPlaced, onClosed, onEmpty, onAway, onBack, along, partitionOf, storeOf, onSession, mayShow, onScreen, prefix, made, webAs }) {
     this.prefix = prefix || 't'; // of its tabs' ids: no two screens share one
     this.made = made || (() => {}); // a tab's page, before it loads anything
     this.webAs = webAs || null; // a device's screen: websites stay on this Mac, and this is the page shown for one
@@ -645,6 +645,7 @@ class TabManager {
     this.mayShow = mayShow || (() => true);
     this.onScreen = onScreen || ((t) => t.id === this.activeId); // the user sees it now
     this.partitionOf = partitionOf || (() => '');
+    this.storeOf = storeOf || (() => ''); // the store of an app's page on a screen that isn't this Mac's own (apps-main.js)
     this.onSession = onSession || (() => {});
     this.place = place || (() => false);
     this.onPlaced = onPlaced || (() => {});
@@ -684,9 +685,12 @@ class TabManager {
     // A page opened from another stays among that one's tabs, and in its cookie store (a popup
     // Chromium made is already in it).
     const src = o.src || (o.opener ? this.inherit(o.opener) : '');
-    const partition = (o.opener && o.opener.partition) || this.partitionOf(src) || PARTITION;
+    // (An app's own store is for its pages only: what else is opened from one isn't kept in it.)
+    const apps = o.adopt ? '' : this.storeOf(url), from = o.opener && (o.adopt || !o.opener.ofApp) ? o.opener.partition : '';
+    const partition = apps || from || this.partitionOf(src) || PARTITION;
     if (!o.adopt) this.onSession(partition);
     const t = new Tab(this, this.prefix + (++this.n), o.adopt, partition, !!(o.opener && o.opener.manual)); // a popup of a manual tab is manual too
+    t.ofApp = !!apps || !!(o.adopt && o.opener && o.opener.ofApp);
     t.opener = o.adopt ? o.opener : null;
     t.openedBy = o.opener ? o.opener.id : ''; // which tab it came from (a link opened from an app stays with the app)
     // Opened from a page that sits somewhere else (beside a task): it goes there too.

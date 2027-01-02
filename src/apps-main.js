@@ -43,9 +43,14 @@ function setupApps(M) {
   // Nor is it heard: the user would hear a game they aren't playing.
   const shutWindows = (w) => { OUT.unseen(w.webContents); w.webContents.setAudioMuted(true); w.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); return w; };
   const wsOfPage = (ses) => (ses && storeWs.get(ses)) || M.wsNow();
+  // On the screen of a device, or of an agent: a page's address says the app and not its workspace, and what it loads is
+  // asked from outside any screen. So its store says it, or it would get the app of that name this Mac shows.
+  const storeOf = (url, screen) => (hostIn(url) ? ownSession(M.wsNow(), `on-${screen}`) : '');
 
   // What its page would have sent out by itself (app-out.js): in its log, and in what an agent that plays it reads.
+  // (Another Mac's app shown here isn't this one's of that name: nothing of it in its log.)
   OUT.watch(require('electron').app, (wc, cmd, where) => {
+    if (OUT.isAway(wc.session)) return;
     const text = `it tried to open ${where || 'an address'} with nobody clicking: held back. A page without "net" in needs opens one when the person clicks.`;
     log(wsOfPage(wc.session), cmd, { level: 'error', text: `page: ${text}` });
     for (const p of plays.values()) if (p.w.webContents === wc) p.logs.push(`note: ${text}`);
@@ -60,7 +65,7 @@ function setupApps(M) {
     wc.on('did-start-navigation', (ev) => { const x = ev.isMainFrame && !ev.isSameDocument && appAt(ev.url); if (x) wc.madeIn = sellers.turn(x.ws, x.cmd); });
     wc.on('did-navigate', (ev, url) => { const x = appAt(url); wc.madeOf = x && sells(x.ws, x.cmd) ? sellers.page(store(x.ws).folder(x.cmd), wc.madeIn) : ''; });
     wc.on('console-message', (ev, level, text, line, src) => {
-      if (level < 2 || wc.jobPage) return;
+      if (level < 2 || wc.jobPage || OUT.isAway(wc.session)) return;
       const m = /^app:\/\/([a-z0-9-]+)\//.exec(String(wc.getURL() || ''));
       if (!m) return;
       const ws = wsOfPage(wc.session);
@@ -883,7 +888,7 @@ pyl apps check <cmd> points at colors and sizes written by hand; pyl apps shot <
     return { out: AREA, code: 64 };
   }
 
-  return { runner, serve, ipc, openApp, shot, playPage, isAlone: (ses) => alone.has(ses), rows, sidebar, onItem, onFiles, onData, checkData, appsCmd, userAppCmd, userApps, isUserApp, hostOf, hostIn, pageOf, logs: (ws, cmd) => logs.get(`${ws}:${cmd}`) || [], connFor };
+  return { runner, serve, ipc, openApp, shot, playPage, isAlone: (ses) => alone.has(ses), storeOf, rows, sidebar, onItem, onFiles, onData, checkData, appsCmd, userAppCmd, userApps, isUserApp, hostOf, hostIn, pageOf, logs: (ws, cmd) => logs.get(`${ws}:${cmd}`) || [], connFor };
 }
 
 const AREA = require('./pylon').AREA_HELP.apps;
