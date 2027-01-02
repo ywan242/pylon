@@ -11,6 +11,7 @@ const { execFile } = require('child_process');
 const { parseOut, errorOf, python } = require('./dash-run');
 const { own } = require('./python-own');
 const BELT = require('./seatbelt');
+const ORDER = require('./memory-order');
 
 const MIN_EVERY = 5; // minutes: at most every 5 minutes
 const RUN_MS = 120000;
@@ -63,7 +64,7 @@ function makeWatches(o) {
         PYL_SINCE: String((w.last && w.last.okAt) || 0) }, r.env);
       if (!py && bin === process.execPath) env.ELECTRON_RUN_AS_NODE = '1';
       try {
-        const out = await new Promise((res) => execFile(...BELT.wrap(bin, py ? own(f) : [f], o.box(c)), { cwd: path.dirname(f), env, timeout: RUN_MS, maxBuffer: MAX_OUT, killSignal: 'SIGKILL' },
+        const out = await new Promise((res) => execFile(...ORDER.command(BELT.wrap(bin, py ? own(f) : [f], o.box(c))), { cwd: path.dirname(f), env, timeout: RUN_MS, maxBuffer: MAX_OUT, killSignal: 'SIGKILL' },
           (e, stdout, stderr) => res({ e, stdout: String(stdout || ''), stderr: String(stderr || '') })));
         used = r.end() || {};
         // (Whatever it printed: what it was refused isn't “nothing new”.)

@@ -20,6 +20,7 @@ const path = require('path');
 const net = require('net');
 const { spawn, execFileSync } = require('child_process');
 const { EventEmitter } = require('events');
+const ORDER = require('./memory-order');
 
 const num = (k, d) => Number(process.env[k]) || d; // (shorter, in a test)
 const ALONE = num('PYLON_HOLD_ALONE', 24 * 3600000); // no Pylon for this long: its agent ends
@@ -106,7 +107,7 @@ function hold(dir) {
   for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => stop('SIGINT', `the holder got ${s}`));
   process.on('uncaughtException', (e) => say(`trouble: ${e.stack || e.message}`));
 
-  try { kid = spawn(job.cmd, job.args, { cwd: job.cwd, env: job.env, stdio: [job.input ? 'pipe' : 'ignore', 'pipe', 'pipe'] }); } catch (e) { try { fs.writeSync(err, e.message + '\n'); } catch (x) { /* full */ } ended(127); return; }
+  try { kid = ORDER.program(() => spawn(job.cmd, job.args, { cwd: job.cwd, env: job.env, stdio: [job.input ? 'pipe' : 'ignore', 'pipe', 'pipe'] }), say); } catch (e) { try { fs.writeSync(err, e.message + '\n'); } catch (x) { /* full */ } ended(127); return; }
   kid.on('error', (e) => { try { fs.writeSync(err, e.message + '\n'); } catch (x) { /* full */ } if (!kid.pid) ended(127); });
   kid.stdout.on('data', (b) => put(out, b, kid.stdout));
   kid.stderr.on('data', (b) => put(err, b, kid.stderr));
@@ -248,7 +249,8 @@ class Runs {
       if (!kid.pid) { kid.on('error', () => {}); throw new Error('its holder didn’t start'); }
       kid.on('error', (e) => this.trace('holder', `${run}: ${e.message}`));
       kid.stdin.on('error', () => { /* it's gone: look() sees it */ });
-      kid.stdin.end(JSON.stringify({ cmd, args, cwd: opts.cwd, env: opts.env, input: opts.stdio[0] === 'pipe', sock: this.sock(), pylon: process.pid }));
+      ORDER.tell(this.trace);
+      kid.stdin.end(JSON.stringify({ cmd, args, cwd: opts.cwd, env: ORDER.env(opts.env), input: opts.stdio[0] === 'pipe', sock: this.sock(), pylon: process.pid }));
       kid.unref();
       const h = new Held(this, run, m);
       h.pid = kid.pid;

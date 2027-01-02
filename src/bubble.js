@@ -58,12 +58,12 @@ const cover = (p) => (kind(p) === 'dir' ? ['--perms', '0111', '--tmpfs', p] : ['
 const shutOff = (l) => l.filter((p) => kind(p) === 'dir').flatMap((p) => ['--remount-ro', p]);
 
 // For an agent, and what an agent made: closed to read and write, noWrite to write, and what's run or obeyed in the home folder (home-closed.js).
-// ai: the AI that runs in it, whose own sign-in stays open to it.
+// ai: the AI that runs in it, whose own sign-in stays open to it. (/sys/fs/cgroup: the group with its limit, memory-order.js.)
 function agent({ closed, noWrite }, ai) {
   const ssh = path.join(os.homedir(), '.ssh');
   if ((noWrite || []).map(KEEP.real).includes(KEEP.real(ssh)) && !kind(ssh)) try { fs.mkdirSync(ssh, { mode: 0o700 }); } catch (e) { /* read-only: nobody else makes it either */ } // (one that isn't there can't be mounted, and an agent could make it)
   const shut = outer((closed || []).filter(Boolean).concat(signedOthers(ai)).map(KEEP.real).concat(OUT())).filter(kind);
-  const read = outer((noWrite || []).filter(Boolean).concat(HOME.closed(ai)).map(KEEP.real)).filter((p) => kind(p) && !shut.some((d) => inside(p, d)));
+  const read = outer((noWrite || []).filter(Boolean).concat(HOME.closed(ai), '/sys/fs/cgroup').map(KEEP.real)).filter((p) => kind(p) && !shut.some((d) => inside(p, d)));
   return [...BASE, '--bind', '/', '/', ...OWN,
     // Each folder above them is mounted on itself: one renamed would take what's closed in it to a path nobody closed, and a mounted one can't be.
     ...above(shut.concat(read)).flatMap((d) => ['--bind', d, d]),
