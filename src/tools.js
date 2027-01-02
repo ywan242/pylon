@@ -833,7 +833,7 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     try { item = vault.get(String(a.item_id)); } catch (e) { throw new ToolError(`No vault item ${a.item_id}. Use vault_list.`); }
     if (item.kind === 'note') throw new ToolError('Secure notes can’t be filled into pages.');
     const host = hostOf(t.url);
-    if (item.kind === 'login' && !sameSite(host, item.site)) throw new ToolError(`That sign-in is for ${item.site}, and this page is ${host || 'not a website'}. Sign-ins only fill on their own site.`);
+    if (item.kind === 'login' && !sameSite(host, item.site) && !(a.sister && a.made && ctx && ctx.user)) throw new ToolError(`That sign-in is for ${item.site}, and this page is ${host || 'not a website'}. Sign-ins only fill on their own site.`);
     // What goes where: fields named by the agent, or the browser's own reading of the form.
     const inputs = await page(t, '__cb.inputs()');
     const plan = [];

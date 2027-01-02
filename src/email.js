@@ -77,7 +77,7 @@ function confirmOf(msg, service) {
   const path = (u) => { try { return new URL(u).pathname; } catch (e) { return ''; } };
   const l = (msg.is === 'site' || msg.is === 'name' ? msg.links || [] : []).filter((x) => /^https?:/i.test(x.href) && !NO.test(x.text) && !UNDO.test(path(x.href)) && ours(x.href));
   const at = l.find((x) => YES.test(x.text)) || l.find((x) => /verif|confirm|activat|validat|magic|token=/i.test(x.href));
-  if (at) out.link = at.href;
+  if (at) { out.link = at.href; out.sure = /\b(confirm|verif|activat|validat)/i.test(`${at.text} ${path(at.href)}`); }
   return out.code || out.link ? out : null;
 }
 
@@ -536,7 +536,8 @@ function makeEmail(o) {
       for (const x of l) {
         const m = Object.assign({}, x, await (box ? box.open(x.id) : openMessage(x.id)) || { text: x.summary }), taken = TAKEN.test(`${x.title}\n${m.text || ''}`), c = confirmOf(m, service);
         setUp(conn.id, { used: used().concat(key(x)).slice(-50) });
-        if (taken && !(c && c.code)) return { taken: x.title };
+        // (sure: a mail that confirms may speak of accounts as well, “already registered? Ignore this”.)
+        if (taken && !(c && (c.code || c.sure))) return { taken: x.title };
         if (c) return Object.assign(c, { id: key(x) });
         odd = x.title;
       }

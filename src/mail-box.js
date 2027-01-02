@@ -27,13 +27,14 @@ function listOf(data, to) {
 }
 const SIGNS = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', zwnj: '', shy: '' };
 const signs = (s) => s.replace(/&(#x?[0-9a-f]+|\w+);/gi, (m, k) => { if (k[0] !== '#') return k.toLowerCase() in SIGNS ? SIGNS[k.toLowerCase()] : m; try { return String.fromCodePoint(/^#x/i.test(k) ? parseInt(k.slice(2), 16) : +k.slice(1)); } catch (e) { return ' '; } });
-// → { text, links: [{ href, text }] }, as a page would show it.
+// → { text, links: [{ href, text }] }, as a page would show it. (No part looks past the next tag for its end, and what isn't closed
+// ends with the mail: one full of open tags would hold Pylon up.)
 function readOf(out) {
   const s = String(out || '').replace(/\r/g, ''), cut = /^(?:[\w-]+:.*\n|[ \t]+\S.*\n)+\n/.exec(s), body = cut ? s.slice(cut[0].length) : s;
-  if (/<(?:html|body|table|div|p|a|br)\b[^>]*>/i.test(body)) {
-    const html = body.replace(/<!--[\s\S]*?-->|<(style|script|head|title)\b[\s\S]*?<\/\1\s*>/gi, ' ');
-    const words = (x) => signs(x.replace(/<img\b[^>]*\balt\s*=\s*["']([^"']*)["'][^>]*>/gi, ' $1 ').replace(/<br\b[^>]*>|<\/(?:p|div|tr|td|h\d|li|table)\s*>/gi, '\n').replace(/<[^>]+>/g, '')).replace(/[ \t\u00a0]+/g, ' ').replace(/ ?\n[\s]*/g, '\n').trim();
-    return { text: words(html).slice(0, 20000), links: [...html.matchAll(/<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>([\s\S]*?)<\/a\s*>/gi)].slice(0, 200).map((m) => ({ href: signs(m[1] || m[2] || '').trim(), text: words(m[3]).replace(/\s+/g, ' ').slice(0, 200) })) };
+  if (/<(?:html|body|table|div|p|a|br)\b[^<>]*>/i.test(body)) {
+    const html = body.replace(/<!--[\s\S]*?(?:-->|$)|<(style|script|title)\b[\s\S]*?(?:<\/\1\s*>|$)/gi, ' ');
+    const words = (x) => signs(x.replace(/<img\b[^<>]*?\salt\s*=\s*["']([^"'<>]*)["'][^<>]*>/gi, ' $1 ').replace(/<br\b[^<>]*>|<\/(?:p|div|tr|td|h\d|li|table)\s*>/gi, '\n').replace(/<[^<>]+>/g, '')).replace(/[ \t\u00a0]+/g, ' ').replace(/ ?\n[\s]*/g, '\n').trim();
+    return { text: words(html).slice(0, 20000), links: [...html.matchAll(/<a\b[^<>]*?\shref\s*=\s*(?:"([^"<>]*)"|'([^'<>]*)')[^<>]*>((?:(?!<\/?a\b)[\s\S])*)/gi)].slice(0, 200).map((m) => ({ href: signs(m[1] || m[2] || '').trim(), text: words(m[3]).replace(/\s+/g, ' ').slice(0, 200) })) };
   }
   // Plain: a link's words are those before it, on its line or the one above.
   const links = [], lines = body.split('\n');

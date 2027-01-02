@@ -22,7 +22,7 @@ const path = require('path');
 const AWS = require('./aws-sign');
 const MK = require('./made-keys');
 const { makeBoxes } = require('./mail-box');
-const { siteOf: wholeSite } = require('./chrome'); // (of a host, shop.co.uk too)
+const { siteOf: wholeSite, SHARED } = require('./chrome'); // (of a host, shop.co.uk too)
 const { isEssential, APPS, inWs, wsOf: CWS } = require('./connections');
 const AS = require('./assistant');
 const SV = require('./services');
@@ -372,7 +372,8 @@ Times are UTC. Long answers: > <file>, then search it.`,
 An address the agents manage: confirm needs no one when a connection says it gets its mail. Its
 connection.json (pyl memo help) has "mail": ["shop.com"] (all there; or whole addresses), and its function
 mail prints what came in, as JSON [{"id", "title", "from", "to", "at"}], and with read <id> one mail: its
-lines, an empty line, its text or HTML. pyl email lists those addresses. None named: the user's own.
+lines, an empty line, its text or HTML. One whose sender failed its checks (SPF, DKIM) gets "forged": true in
+the list, and is left alone. pyl email lists those addresses. None named: the user's own.
 
 Once the user is signed in to their mail (pyl email says so), a site's "Continue with Google" works too,
 with no password or email to confirm. They accepted, once, that agents accept services' terms. Anything that costs money
@@ -5839,7 +5840,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     }
     const was = up ? up.pw : '';
     if (up) o.email.madePw(conn.id, it.id);
-    const r = await tools.call('vault_fill', { tab_id: tab.id, item_id: it.id, made: true }, { who, user: true, task: ctx.task });
+    // (sister: signed up at signup.shop.com, signs in at login.shop.com. Not where others have their pages beside it.)
+    const r = await tools.call('vault_fill', { tab_id: tab.id, item_id: it.id, made: true, sister: !fresh && !!up && it.id === up.pw && !SHARED.test(`.${wholeSite(site)}`) }, { who, user: true, task: ctx.task });
     const said = (r.content || []).map((x) => x.text || '').join('\n');
     if (r.isError || !/password →/.test(said)) { if (fresh) { vault.remove(it.id); if (up) o.email.madePw(conn.id, was); } return { out: `No password box to fill in on this page. ${r.isError ? said : 'Go to the step that asks for one, then run this again.'}`, code: 1 }; }
     return { out: `A new password is in the form and in the vault (${it.id})${user ? `, with ${user}` : ''}. You don't see it. ${odd ? `The form's own rules (${rules.min ? `at least ${rules.min}, ` : ''}${rules.max ? `at most ${rules.max} characters, ` : ''}or its pattern) may not take it: when the page says so, run this again with what it wants (${MAKE_UP}).` : 'Go on with the form.'}`, code: 0 };
