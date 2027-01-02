@@ -99,4 +99,4 @@ function watch(app, told, net) {
   });
 }
 
-module.exports = { watch, served, may, opened, unseen: (wc) => shut.add(wc), closed, typed: (wc) => typing.add(wc), away: (ses) => far.add(ses) };
+module.exports = { watch, served, may, opened, unseen: (wc) => shut.add(wc), closed, typed: (wc) => typing.add(wc), away: (ses) => far.add(ses), isAway: (ses) => far.has(ses) };

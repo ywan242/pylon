@@ -25,7 +25,7 @@ const { hang: HANG } = require('./terminal');
 //   layout-main: sideHidden setSideHidden layout stack farUrl paneNow siteOpened reveal awayWins siteGone placePane
 //   made-main: openHome
 //   mail-main: mailNow
-//   main: devices voice settings guests conns touchID DID stillKid visits
+//   main: devices voice settings guests conns touchID DID stillKid visits apps
 //   messages-main: sendNowAt
 //   passkeys-main: passkeyCard pylonPasskey
 //   projects-main: productsNow
@@ -48,7 +48,7 @@ let devices, trace, shownWin, isQuitting, WS, voicePhoneNow, voiceAtNow, voice, 
   pylonPasskey, pendingForms, checkPending, learnHome, shareNow, offerShare, connectPage, srcOf, siteOpened, param, taskPages,
   reveal, keysHere, along, openHome, awayWins, siteGone, placePane, RADIUS, HOME, useWs, wsNow, setVoiceAt, prompts, inCall,
   isComingBack, setGoesAway, DID, calling, taskRunners, sendNowAt, setQuitting, shorts, shortOff, stillKid, signIns, visits,
-  productsNow, terms, addConn;
+  productsNow, terms, addConn, apps;
 function take(o) {
   ({ devices = devices, trace = trace, shownWin = shownWin, isQuitting = isQuitting, WS = WS, voicePhoneNow = voicePhoneNow,
     voiceAtNow = voiceAtNow, voice = voice, send = send, settings = settings, atWork = atWork, guests = guests,
@@ -65,7 +65,7 @@ function take(o) {
     RADIUS = RADIUS, HOME = HOME, useWs = useWs, wsNow = wsNow, setVoiceAt = setVoiceAt, prompts = prompts, inCall = inCall,
     isComingBack = isComingBack, setGoesAway = setGoesAway, DID = DID, calling = calling, taskRunners = taskRunners,
     sendNowAt = sendNowAt, setQuitting = setQuitting, shorts = shorts, shortOff = shortOff, stillKid = stillKid,
-    signIns = signIns, visits = visits, productsNow = productsNow, terms = terms, addConn = addConn } = o);
+    signIns = signIns, visits = visits, productsNow = productsNow, terms = terms, addConn = addConn, apps = apps } = o);
 }
 
 // The note: a card in the top right of the page (approvals, sign-ins, saving to the vault).
@@ -333,6 +333,7 @@ function windowIn(S) {
     made: (wc) => { if (seat) devices.home.owns(wc, seat); },
     webAs: seat ? (url, t) => farUrl(url, (t.src && conns.get(t.src)) || conns.forUrl(url)) : null,
     partitionOf: (id) => conns.partitionOf(id),
+    storeOf: seat ? (url) => (apps ? apps.storeOf(url, seat.id) : '') : null,
     onSession: readySession,
     // An agent's command for a task (pyl) never changes the tab on show, whatever it opens: its
     // pages land beside its task. Only the user does (or Pylon, when the one on show closes).
