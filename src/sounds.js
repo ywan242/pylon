@@ -8,6 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const MAKER = require('./maker');
+const LINUX = process.platform === 'linux' ? require('./sound-linux') : null; // (a Mac has afconvert)
 
 const LONGEST = 180, TAKES = 4, MOST = 116e6; // seconds in one sound; takes at once; bytes (the plugin's own limit)
 const clean = (s) => String(s || '').replace(/https?:\/\/\S+/g, '(link)').replace(/\s+/g, ' ').trim();
@@ -74,15 +75,15 @@ function setUp({ findCodex, codexAuth, liveModel }) {
   function run(c, model, prompt, dir, signal) {
     return new Promise((resolve) => {
       const got = { sounds: new Map(), said: '', error: '', asked: false };
-      let p, buf = '', err = '', hard = null;
-      try { const m = MAKER.codex(c, dir, { app: 'connector_openai_audiogen', model, prompt }); p = spawn(m.cmd, m.args, { cwd: dir, env: m.env, stdio: ['ignore', 'pipe', 'pipe'] }); } catch (e) { got.printed = e.message; resolve(got); return; }
+      let p, m, buf = '', err = '', hard = null;
+      try { m = MAKER.codex(c, dir, { app: 'connector_openai_audiogen', model, prompt }); p = spawn(m.cmd, m.args, { cwd: dir, env: m.env, stdio: ['ignore', 'pipe', 'pipe'] }); } catch (e) { got.printed = e.message; got.plain = e.plain && e.message; if (m && m.end) m.end(); resolve(got); return; }
       const end = () => { p.kill('SIGTERM'); hard = hard || setTimeout(() => p.kill('SIGKILL'), 5000); };
       const timer = setTimeout(() => { got.error = 'Not done after 10 minutes.'; end(); }, 600000);
       if (signal) { if (signal.aborted) end(); signal.addEventListener('abort', end); }
       p.stderr.setEncoding('utf8'); p.stderr.on('data', (d) => { err = (err + d).slice(-4000); });
       p.stdout.setEncoding('utf8');
       p.stdout.on('data', (d) => { buf += d; let n; while ((n = buf.indexOf('\n')) >= 0) { read(buf.slice(0, n), got); buf = buf.slice(n + 1); } });
-      const done = () => { clearTimeout(timer); clearTimeout(hard); if (signal) signal.removeEventListener('abort', end); got.printed = got.printed || err; resolve(got); };
+      const done = () => { clearTimeout(timer); clearTimeout(hard); if (signal) signal.removeEventListener('abort', end); got.printed = got.printed || err; if (m.end) m.end(); resolve(got); };
       p.on('error', (e) => { got.printed = e.message; done(); });
       p.on('close', done);
     });
@@ -95,30 +96,33 @@ function setUp({ findCodex, codexAuth, liveModel }) {
   async function make(what, out, o) {
     const t0 = Date.now(), r = await ready();
     if (!r.signedIn) throw new Error(r.installed ? 'Sounds need Codex signed in with ChatGPT (Settings › AI), on a paid plan.' : `Sounds are made through Codex, which isn’t on ${require('./where').HERE}: install it in Settings › AI, and sign in with ChatGPT.`);
-    const c = await findCodex(), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pylon-sound-'));
+    if (LINUX && /\.m4a$/i.test(out) && !LINUX.ready()) throw new Error(LINUX.NONE); // (before it's made and paid for)
+    // dir is what it works in; what Pylon saves on the way goes where it can't put anything in the way.
+    const c = await findCodex(), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pylon-sound-')), own = fs.mkdtempSync(path.join(os.tmpdir(), 'pylon-sound-'));
     try {
       // Somewhere it can be saved, before it's made and paid for.
       try { fs.mkdirSync(path.dirname(out), { recursive: true }); fs.accessSync(path.dirname(out), fs.constants.W_OK); } catch (e) { throw new Error(`Couldn’t save it at ${out}.`); }
+      await MAKER.fresh(c);
       const got = await run(c, await liveModel(c).catch(() => ''), ask(what, o), dir, o.signal);
       if (o.signal && o.signal.aborted) throw new Error('Stopped.');
-      if (!got.sounds.size) throw new Error(`Couldn’t make the sound. ${MAKER.why([got.error, got.said].filter(Boolean).join('\n'), got.printed) || (!got.asked ? 'It needs a paid ChatGPT plan and a recent Codex. If you have both, say the sound another way (for spoken words, use --say).' : 'Say it another way: no singing, no real person’s voice, no artist’s style.')}`);
+      if (!got.sounds.size) throw new Error(`Couldn’t make the sound. ${got.plain || MAKER.why([got.error, got.said].filter(Boolean).join('\n'), got.printed) || (!got.asked ? 'It needs a paid ChatGPT plan and a recent Codex. If you have both, say the sound another way (for spoken words, use --say).' : 'Say it another way: no singing, no real person’s voice, no artist’s style.')}`);
       const ext = path.extname(out).toLowerCase(), stem = out.slice(0, -ext.length), files = [];
       let silent = 0;
       for (const x of [...got.sounds.values()].slice(0, o.takes)) {
-        const wav = path.join(dir, `${files.length}.wav`);
+        const wav = path.join(own, `${files.length}.wav`);
         await download(x, wav, o.signal);
         if (loudest(wav) < 0.01) { silent++; continue; }
         if (o.say) louder(wav);
         let to = files.length ? `${stem}-${files.length + 1}${ext}` : out;
         for (let n = files.length + 2; files.length && fs.existsSync(to); n++) to = `${stem}-${n}${ext}`; // (never over another file)
         let from = wav;
-        if (ext === '.m4a') { from = path.join(dir, `${files.length}.m4a`); await new Promise((y, n) => execFile('/usr/bin/afconvert', ['-f', 'm4af', '-d', 'aac', '-b', '192000', wav, from], { timeout: 60000 }, (e) => (e ? n(new Error('Couldn’t save it as .m4a.')) : y()))); }
+        if (ext === '.m4a') { from = path.join(own, `${files.length}.m4a`); await (LINUX ? LINUX.m4a(wav, from, 192000).catch(() => { throw new Error('Couldn’t save it as .m4a.'); }) : new Promise((y, n) => execFile('/usr/bin/afconvert', ['-f', 'm4af', '-d', 'aac', '-b', '192000', wav, from], { timeout: 60000 }, (e) => (e ? n(new Error('Couldn’t save it as .m4a.')) : y())))); }
         try { fs.copyFileSync(from, to); } catch (e) { throw new Error(`Couldn’t save it at ${to}.`); }
         files.push({ file: to, seconds: Math.round(lengthOf(wav) * 10) / 10 });
       }
       if (!files.length) throw new Error('It came out silent, so nothing was saved. Try again, or say it another way.');
       return { files, silent, ms: Date.now() - t0 };
-    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+    } finally { for (const d of [dir, own]) fs.rmSync(d, { recursive: true, force: true }); }
   }
   return { ready, make };
 }
