@@ -400,10 +400,16 @@ function lib() {
     for (const label of el.labels || []) if (within(label, hit)) return !apart(label, hit);
     // Some controls put the visible caption in a separate layer over the button.
     // Accept only passive content in a tight wrapper, never a second action or a popup.
-    const box = up(el);
-    if (!box || box === el.ownerDocument.body || !within(box, hit) || hit === box) return false;
+    const role = roleOf(el, getComputedStyle(el));
+    const field = ['textbox', 'combobox', 'checkbox', 'searchbox', 'radio', 'switch'].includes(role) || el.tagName === 'SELECT';
+    if (!field && !['button', 'clickable', 'link'].includes(role)) return false;
+    let box = up(el);
+    // A picker may wrap its input in padding beside the drawn placeholder.
+    if (field && box && !within(box, hit) && !box.matches(CONTROL)) box = up(box);
+    if (!box || box === el.ownerDocument.body || !within(box, hit)) return false;
     const b = el.getBoundingClientRect(), w = box.getBoundingClientRect();
-    if (!w.width || !w.height || w.width > b.width + 32 || w.height > b.height + 32 || b.width > 520 || b.height > 120) return false;
+    if (!w.width || !w.height || w.width > b.width + (field ? 64 : 32) || w.height > b.height + 32 || b.width > 520 || b.height > 120) return false;
+    if (hit === box) return getComputedStyle(el).pointerEvents === 'none' && !box.matches(CONTROL + ',dialog,[role],[tabindex],[popover]');
     let layer = hit;
     for (let n = hit; n !== box; n = up(n)) {
       if (n.matches(CONTROL + ',label,dialog,[role],[tabindex],[popover],[contenteditable],[jsaction]') ||
@@ -411,11 +417,12 @@ function lib() {
       layer = n;
     }
     const r = layer.getBoundingClientRect();
-    if (r.left < b.left - 2 || r.top < b.top - 2 || r.right > b.right + 2 || r.bottom > b.bottom + 2) return false;
-    const role = roleOf(el, getComputedStyle(el));
-    if (!['button', 'clickable', 'link'].includes(role)) return false;
-    const words = clip(layer.innerText || layer.textContent, 121);
-    return !!words && words === nameOf(el, role);
+    const bounds = field ? w : b;
+    if (r.left < bounds.left - 2 || r.top < bounds.top - 2 || r.right > bounds.right + 2 || r.bottom > bounds.bottom + 2) return false;
+    const words = clip(layer.innerText || layer.textContent, 160);
+    if (field || !words) return true;
+    const name = nameOf(el, role);
+    return !!name && (words === name || words.startsWith(name + ' '));
   }
   function ownAt(el, px, py) {
     const top = topAt(el, px, py);
