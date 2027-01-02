@@ -32,7 +32,7 @@ class SignIn extends EventEmitter {
     this.url = ''; this.out = ''; this.opened = '';
     // (Where no agent reaches: an address it wrote there was opened as the sign-in page.)
     let dir = '', file = '';
-    try { dir = PLACE.shut('open-'); file = path.join(dir, 'address.txt'); fs.writeFileSync(file, ''); } catch (e) { /* none: fall back to the printed address */ }
+    try { dir = PLACE.folder('open-'); file = path.join(dir, 'address.txt'); fs.writeFileSync(file, ''); } catch (e) { /* none: fall back to the printed address */ }
     const env = Object.assign({}, c.env, { BROWSER: this.openScript, PYLON_OPEN_FILE: file });
     const p = spawn(c.path, this.args, { env, cwd: OWN.where(), stdio: ['pipe', 'pipe', 'pipe'] });
     this.proc = p;

@@ -44,11 +44,12 @@ gives it out on Linux, so its callers don't know the difference.
   it is one. Gemini isn't there yet.
 - A file Pylon makes of another on its way (a note's picture made smaller, a PDF's pages to be looked at, a note for Word) is
   made in that folder too, as is an answer Codex gives Pylon, never in `/tmp`: the converter's output is written by Pylon's user, and would follow a link an
-  agent put there. `scripts/check-converted.js` is an agent that tries.
-  What goes into an agent's own folder (a picture changed in place, a design's picture, a note for Word) is made there first and then
-  copied by Pylon itself (`src/saved.js`), which `guard.js` looks after. On a Mac too, what Pylon only passes on is there
-  (`PLACE.shut`): a file from another device, a phone's preview, another person's sheet, a sign-in's address, an
-  install for Terminal.
+  agent put there. A Mac has the same folder (in `~/Library/Application Support/Pylon`), for all that Pylon saves on its way or passes on (a
+  file from another device, a phone's preview, another person's sheet, a sign-in's address, an install for Terminal, an update): the
+  temporary files of a Mac are open to every agent too. A program Pylon runs on a file that may be an agent's (`sips`, `textutil`,
+  `afconvert` …) gets a copy from there (`lent`), and what it makes is made there, then put in its place by Pylon itself: `guard.js`
+  sees what Pylon opens, not what another program does. The folder is emptied when Pylon starts, so a second Pylon,
+  on its way out as the first has the lock, doesn't come that far (the end of `src/main.js`). `scripts/check-converted.js` is an agent that tries, on both.
 - What Pylon asks Claude Code, Codex and Antigravity for itself (who's signed in, a task's name, an answer, the voice) runs outside
   every sandbox. It starts in `<data>/own` (`src/own-start.js`, on a Mac too): closed to agents, with an empty repository in it, so
   neither a hook, an AGENTS.md or CLAUDE.md nor a repository's user and commits from the temporary or the home folder gets in.

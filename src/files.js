@@ -383,8 +383,7 @@ class Files extends EventEmitter {
         const it = list[i];
         if (it.ready) { imgs.push(it.src); continue; }
         const to = path.join(tmp, `${i + 1}.jpg`);
-        const ok = await run(...AS.picture(it.src, to, { kind: 'jpeg', quality: 80, side: 2000 }));
-        imgs.push(ok !== null && fs.existsSync(to) ? to : '');
+        imgs.push(await AS.make(it.src, to, { kind: 'jpeg', quality: 80, side: 2000 }).then(() => to, () => ''));
       }
       for (let i = 0; i < imgs.length; i += LOOK_BATCH) {
         const group = imgs.slice(i, i + LOOK_BATCH).map((f, k) => ({ f, k: i + k })).filter((x) => x.f);

@@ -3,9 +3,8 @@
 // tools. Codex (signed in with ChatGPT) makes OpenAI images; Antigravity (signed in with Google)
 // makes Nano Banana images. Pylon asks one in a scratch folder, finds the picture it made, and
 // copies it where it was wanted. The images count against the person's own plans.
-const { spawn, execFile } = require('child_process');
+const { spawn } = require('child_process');
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const MAKER = require('./maker');
 const PLACE = require('./maker-place');
@@ -25,6 +24,15 @@ function fresh(file) {
   for (let n = 2; taken(s); n++) s = `${stem}-${n}`;
   claimed.add(s);
   return s + ext;
+}
+// A picture as it came, beside where it was wanted (stem: that name without its ending): under the first free name, never over
+// what's there, a link to nothing too. → where it is.
+function beside(from, stem) {
+  const ext = path.extname(from).toLowerCase();
+  for (let n = 1; ; n++) {
+    const to = `${stem}${n > 1 ? `-${n}` : ''}${ext}`;
+    try { fs.copyFileSync(from, to, fs.constants.COPYFILE_EXCL); return to; } catch (e) { if (e.code !== 'EEXIST') throw e; }
+  }
 }
 const SHAPES = { square: 'square (1:1)', wide: 'wide (16:9)', tall: 'tall (9:16)', landscape: 'landscape (3:2)', portrait: 'portrait (2:3)' };
 
@@ -125,15 +133,9 @@ function setUp({ findCodex, codexAuth, liveModel, findAgy, agyAuth, settings }) 
     fs.mkdirSync(path.dirname(out), { recursive: true });
     if (was === want) { const to = PICS.test(out) ? out : `${out}.${was === 'jpeg' ? 'jpg' : was}`; fs.copyFileSync(from, to); return to; }
     if (want !== 'webp') {
-      const tmp = path.join(server ? path.dirname(from) : os.tmpdir(), `pylon-as-${process.pid}-${Date.now()}.${want}`);
-      const ok = await new Promise((res) => execFile(...require('./convert').picture(from, tmp, { kind: want }), { timeout: 60000 }, (e) => res(!e && fs.existsSync(tmp))));
-      if (ok) { fs.copyFileSync(tmp, out); fs.rmSync(tmp, { force: true }); return out; }
+      try { await require('./convert').make(from, out, { kind: want }); return out; } catch (e) { /* as it came */ }
     }
-    const ext = path.extname(from).toLowerCase();
-    let to = stem + ext;
-    for (let n = 2; fs.existsSync(to); n++) to = `${stem}-${n}${ext}`;
-    fs.copyFileSync(from, to);
-    return to;
+    return beside(from, stem);
   }
 
   // Makes a picture and saves it at out. o: { size, like,
@@ -170,4 +172,4 @@ function setUp({ findCodex, codexAuth, liveModel, findAgy, agyAuth, settings }) 
   return { ready, make, pick };
 }
 
-module.exports = { setUp, SOURCES, SHAPES, fresh };
+module.exports = { setUp, SOURCES, SHAPES, fresh, beside };

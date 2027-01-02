@@ -12,17 +12,17 @@ const { app, BaseWindow, Menu, dialog, clipboard, shell, webContents, nativeImag
 const { notify } = require('./notify');
 const { EventEmitter } = require('events');
 const path = require('path');
+const PLACE = require('./maker-place');
 const fs = require('fs');
 const os = require('os');
 const crypto = require('crypto');
 const { Link, pack, unpack } = require('./link');
 const { Tells } = require('./needs-there');
 const SCR = require('./screens');
-const PLACE = require('./maker-place');
 const { Sites } = require('./site-far');
 
 const TICK = 40; // how often a device's screen is looked at, while it uses this Pylon
-const TMP = () => PLACE.shut('there', true); // what comes from the other device, and goes there
+const there = (name) => path.join(PLACE.kept('there'), name); // files on their way from and to a device
 const real = { popup: Menu.prototype.popup, open: dialog.showOpenDialog, save: dialog.showSaveDialog, box: dialog.showMessageBox,
   write: clipboard.writeText, read: clipboard.readText, clear: clipboard.clear, external: shell.openExternal, reveal: shell.showItemInFolder, openPath: shell.openPath };
 
@@ -257,7 +257,7 @@ class Home extends EventEmitter {
   // A file from the other Mac (dropped, or picked there), in pieces: kept in a folder of its own here.
   async put(a) {
     const id = String(a.id).replace(/[^a-z0-9]/gi, ''), rel = path.normalize(String(a.rel)).replace(/^(\.\.(\/|$))+/, '');
-    const root = path.join(TMP(), 'in-' + id), to = path.join(root, rel);
+    const root = there('in-' + id), to = path.join(root, rel);
     if (!id || !to.startsWith(root + path.sep)) throw new Error('Not allowed');
     if (a.dir) { await fs.promises.mkdir(to, { recursive: true }); return to; }
     await fs.promises.mkdir(path.dirname(to), { recursive: true });
@@ -298,7 +298,7 @@ class Home extends EventEmitter {
       const r = await on.ask('save-file', Object.assign(o, { defaultPath: name }));
       if (r.canceled || !r.filePath) return { canceled: true, filePath: '' };
       // Written here first; it goes there when it's shown (shell.showItemInFolder, below).
-      const dir = path.join(TMP(), 'out-' + crypto.randomBytes(6).toString('hex'));
+      const dir = there('out-' + crypto.randomBytes(6).toString('hex'));
       fs.mkdirSync(dir, { recursive: true });
       H.saves.set(dir, r.filePath);
       return { canceled: false, filePath: path.join(dir, path.basename(r.filePath)) };

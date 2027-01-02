@@ -4,10 +4,11 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const PLACE = require('./maker-place');
 const { shotFile } = require('./shots');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
-const { BrowserWindow, app } = require('electron');
+const { app, BrowserWindow } = require('electron');
 const { serveFile, typeOf } = require('./serve-file');
 const KEEP = require('./keep');
 const PLAN = require('../ui/pages/video-plan');
@@ -143,10 +144,11 @@ function setUp(o) {
     const run = (async () => {
       const env = Object.assign({}, await o.env(), uvOwn());
       fs.mkdirSync(MODELS, { recursive: true });
-      const part = `${S.wordsFile(item, name)}${a && a.language ? '.' + a.language : ''}.part`, of = S.stampOf(p); // what's done so far: stopped halfway (Pylon reopens), it goes on from there
+      // What's done so far: stopped halfway (Pylon reopens), it goes on from there. In Pylon's data: among the video's files an agent could put a link there.
+      const part = path.join(app.getPath('userData'), 'hearing', `${crypto.createHash('sha1').update(key).digest('hex')}.part`), of = S.stampOf(p);
       fs.mkdirSync(path.dirname(part), { recursive: true });
-      const text = await new Promise((res, rej) => {
-        const c = spawn('uv', ['run', '--no-project', '--quiet', '--python', '3.12', ...HEAR.flatMap((x) => ['--with', x]), path.join(__dirname, 'hear.py'), p, MODELS, part, (a && a.language) || ''], { env, cwd: MODELS, stdio: ['ignore', 'pipe', 'pipe'] });
+      const text = await PLACE.opened(p, (f, dir, fd) => new Promise((res, rej) => {
+        const c = spawn('uv', ['run', '--no-project', '--quiet', '--python', '3.12', ...HEAR.flatMap((x) => ['--with', x]), path.join(__dirname, 'hear.py'), f, MODELS, part, (a && a.language) || ''], { env, cwd: MODELS, stdio: ['ignore', 'pipe', 'pipe', fd] });
         let line = '', last = '', err = '';
         c.stdout.setEncoding('utf8');
         c.stdout.on('data', (d) => {
@@ -157,7 +159,7 @@ function setUp(o) {
         c.stderr.on('data', (d) => { err = (err + d).slice(-4000); });
         c.on('error', (e) => rej(e.code === 'ENOENT' ? Object.assign(new Error('It needs uv: pyl tools install uv, then run this again.'), { code: 3 }) : e));
         c.on('close', (code) => (last ? res(last) : rej(new Error(`Writing down what’s said in ${name} didn’t work (${code}): ${err.trim().split('\n').slice(-3).join(' ')}`))));
-      });
+      }));
       const d = JSON.parse(text);
       S.saveWords(item, name, Object.assign(d, { of }));
       fs.rmSync(part, { force: true });
@@ -178,13 +180,14 @@ function setUp(o) {
     let to = base + '.mp4';
     for (let i = 2; fs.existsSync(to); i++) to = `${base} ${i}.mp4`;
     fs.mkdirSync(path.join(S.full(item), 'history'), { recursive: true });
-    const tmp = path.join(S.full(item), 'history', `${crypto.randomBytes(3).toString('hex')}.part.mp4`), run = new Promise((res, rej) => {
-      const c = spawn('/usr/bin/avconvert', ['-s', p, '-o', tmp, '-p', 'PresetHighestQuality'], { stdio: ['ignore', 'pipe', 'pipe'] });
-      let said = '';
+    const tmp = path.join(S.full(item), 'history', `${crypto.randomBytes(3).toString('hex')}.part.mp4`), run = PLACE.opened(p, (f, dir, fd, out = path.join(dir, 'out.mp4')) => new Promise((res, rej) => {
+      const c = spawn('/usr/bin/avconvert', ['-s', f, '-o', out, '-p', 'PresetHighestQuality'], { stdio: ['ignore', 'pipe', 'pipe', fd] });
+      let said = '', full = false;
+      const room = setInterval(() => { if (PLACE.full(dir)) { full = true; c.kill(); } }, 2000); // (it's made on Pylon's disk, whichever the video is on)
       for (const s of [c.stdout, c.stderr]) s.on('data', (d) => { said = (said + d).slice(-2000); });
-      c.on('error', rej);
-      c.on('close', (code) => (code || !fs.existsSync(tmp) ? rej(new Error(`The Mac can’t convert ${name} (${said.trim().split('\n').pop() || code}).`)) : res()));
-    }).then(() => { fs.renameSync(tmp, to); return path.posix.join(path.posix.dirname(name), path.basename(to)); })
+      c.on('error', (e) => { clearInterval(room); rej(e); });
+      c.on('close', (code) => { clearInterval(room); if (!code && !full && fs.existsSync(out)) return res(); rej(new Error(full ? `Converting ${name} stopped: this Mac’s disk is almost full. Make room on it, then convert it again.` : `The Mac can’t convert ${name} (${said.trim().split('\n').pop() || code}).`)); });
+    }).then(() => fs.promises.rename(out, tmp).catch(() => fs.promises.copyFile(out, tmp)))).then(() => { fs.renameSync(tmp, to); return path.posix.join(path.posix.dirname(name), path.basename(to)); })
       .finally(() => { converting.delete(p); fs.rmSync(tmp, { force: true }); });
     converting.set(p, run);
     return run;

@@ -6,12 +6,10 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { execFile } = require('child_process');
 const AS = require('./convert');
 
 const AT_ONCE = 3, KEEP_FILES = 4000;
 const RAW = /\.(png|jpe?g|webp)$/i, RAW_MAX = 400 * 1024; // one this light and small enough goes as it is
-const run = (argv) => new Promise((res) => execFile(...argv, { timeout: 30000 }, (e, out) => res(e ? '' : String(out))));
 const url = (kind, b) => `data:image/${kind};base64,${b.toString('base64')}`;
 
 class Thumbs {
@@ -46,7 +44,7 @@ class Thumbs {
         return { src: url(x.kind, await fs.promises.readFile(base)), w: x.w, h: x.h };
       } catch (e) { /* not made yet */ }
     }
-    const { w, h, alpha } = AS.readInfo(await run(AS.info(file)));
+    const { w, h, alpha } = await AS.look(file);
     if (!w || !h) return null;
     const small = Math.max(w, h) <= side;
     if (small && st.size <= RAW_MAX && RAW.test(file)) return { src: url(path.extname(file).slice(1).toLowerCase().replace('jpg', 'jpeg'), await fs.promises.readFile(file)), w, h };
@@ -54,7 +52,7 @@ class Thumbs {
     await fs.promises.mkdir(this.dir, { recursive: true });
     const tmp = `${base}.${crypto.randomBytes(3).toString('hex')}.${kind}`;
     try {
-      await run(AS.picture(file, tmp, { kind, quality: kind === 'jpeg' ? 85 : 0, side: small ? 0 : side }));
+      await AS.make(file, tmp, { kind, quality: kind === 'jpeg' ? 85 : 0, side: small ? 0 : side });
       const b = await fs.promises.readFile(tmp);
       if (keep) { await fs.promises.rename(tmp, base); await fs.promises.writeFile(base + '.json', JSON.stringify({ w, h, kind })); }
       return { src: url(kind, b), w, h };

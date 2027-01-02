@@ -12,7 +12,7 @@
 // Agents write artboards (pyl designs); people ask for changes with comments (comments.js).
 const fs = require('fs');
 const KEEP = require('./keep');
-const { saved } = require('./saved');
+const PLACE = require('./maker-place');
 const path = require('path');
 const { EventEmitter } = require('events');
 
@@ -149,8 +149,8 @@ class Designs extends EventEmitter {
     const dir = path.join(this.full(item), 'pictures');
     fs.mkdirSync(dir, { recursive: true });
     const ext0 = path.extname(src).toLowerCase().replace('.jpeg', '.jpg');
-    const AS = require('./convert'), run = (argv) => require('child_process').spawnSync(...argv, { encoding: 'utf8' });
-    const { w, h, alpha } = AS.readInfo(run(AS.info(src)).stdout), big = Math.max(w, h);
+    const AS = require('./convert');
+    const { w, h, alpha } = AS.lookNow(src), big = Math.max(w, h);
     const keep = ext0 === '.svg' || ext0 === '.gif';
     const ext = keep ? ext0 : alpha ? '.png' : '.jpg';
     const base = slug(want || path.basename(src, path.extname(src))).replace(/-?\d{8,}$/, '') || 'picture';
@@ -158,13 +158,16 @@ class Designs extends EventEmitter {
     for (let n = 2; fs.lstatSync(path.join(dir, name), { throwIfNoEntry: false }); n++) name = `${base}-${n}${ext}`; // (a link to nothing is there too)
     const dest = path.join(dir, name);
     if (keep) fs.copyFileSync(src, dest, fs.constants.COPYFILE_EXCL);
-    else saved(dest, (to) => {
-      for (const [side, q] of [[1800, 82], [1400, 72], [1000, 65]]) {
-        const r = run(AS.picture(src, to, { kind: ext === '.jpg' ? 'jpeg' : 'png', quality: ext === '.jpg' ? q : 0, side: big > side ? side : 0 }));
-        if (r.status !== 0) { fs.copyFileSync(src, to); break; }
-        if (fs.statSync(to).size <= PIC_MAX) break;
-      }
-    }, true);
+    else {
+      const own = PLACE.folder('pylon-pic-'), to = path.join(own, 'p' + ext);
+      try {
+        for (const [side, q] of [[1800, 82], [1400, 72], [1000, 65]]) {
+          try { AS.makeNow(src, to, { kind: ext === '.jpg' ? 'jpeg' : 'png', quality: ext === '.jpg' ? q : 0, side: big > side ? side : 0 }); } catch (e) { fs.copyFileSync(src, to); break; }
+          if (fs.statSync(to).size <= PIC_MAX) break;
+        }
+        fs.copyFileSync(to, dest, fs.constants.COPYFILE_EXCL); // (never over what's there by now, nor through a link put there)
+      } finally { PLACE.gone(own); }
+    }
     return name;
   }
   // Add an artboard, or replace one: its whole HTML. o: title, w, h (h 0: as tall as its content).

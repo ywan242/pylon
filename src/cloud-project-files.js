@@ -39,7 +39,7 @@ function gitOf(top) {
 async function ignored(dirs) {
   const out = {}, bin = GIT.own() || GIT.find(process.env.PATH);
   if (!bin || !dirs.length) return out;
-  const base = PLACE.shut('ignored-'), env = { PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: '1', GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' };
+  const base = PLACE.folder('pylon-ignored-'), env = { PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: '1', GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' };
   const run = (args, more, text) => new Promise((done, no) => { const p = execFile(bin, args, { maxBuffer: 64 * 1048576, timeout: 60000, ...more }, (e, said) => (e && e.code !== 1 ? no(e) : done(said))); p.stdin.on('error', () => {}); p.stdin.end(text || ''); }); // (1: nothing is)
   const list = (from, to) => { const s = fs.lstatSync(from, { throwIfNoEntry: false }); if (s && s.isFile()) { fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(from, to); } };
   // A repository's lists, for one of those folders: { top, at(a folder in it): its list counts too, ask(names in it) → those it ignores,

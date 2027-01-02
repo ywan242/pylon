@@ -25,7 +25,6 @@ const crypto = require('crypto');
 const { VERSION } = require('./mcp');
 const NP = require('./note-page');
 const CONVERT = require('./convert');
-const { saved } = require('./saved');
 const { hang: HANG } = require('./terminal');
 // Handed in (main.js, give):
 //   agents-main: AGENTS
@@ -37,7 +36,7 @@ const { hang: HANG } = require('./terminal');
 //   comments-main: commentToggle me commentCommand commentUndo commentShow commentOf sendComments ownPage askTo askSend
 //   connections-main: connView apiSecret dropSecret connCheck removeConn connsWs connsWsCheck renameConn endSsh serverGoesOn setUp
 //     setUpMore setUpOpen setUpGo openConn
-//   export-main: sheetOut saveTo designOut noteOut runFile
+//   export-main: sheetOut saveTo designOut noteOut
 //   farsign-main: needsAll
 //   ground: sendPages pushState wsNow send siteOf wsOfTask taskName AGENT_LABEL taskHow param isTask kindOf file THUMBS
 //     safeName findAgy signIns signInTabs writeJson dirSize
@@ -95,7 +94,7 @@ let prefs, bare, setSideHidden, openSettings, welcomeStart, inWelcome, usageTold
   commentUndo, commentShow, commentOf, sendComments, openDesign, theirsLink, beside, linkedDesign, videosConn, videoMain,
   videoGo, openVideo, videoSavedNow, setVideoSaved, dashboardsConn, dashView, openDashboard, dashAsk, dashRefresh, tileStop,
   oldStop, dashTick, designOut, calState, calGo, calDay, hooksOf, accessView, accessSet, accessMenu, hookSet, connHooks,
-  designDir, showDesignPage, designChanged, ownPage, askTo, askSend, noteOut, taskFilePath, runFile, runInTaskTerm, FILE_KEY,
+  designDir, showDesignPage, designChanged, ownPage, askTo, askSend, noteOut, taskFilePath, runInTaskTerm, FILE_KEY,
   PAGES_SEEN, cardsWait, signWaits, cardFront, showUse, paneMine, showTab, writings, leftOf, leftOut, answerTask, needsAll,
   needsPastNow, pastList, pastOpen, placeAt, openProject, findAgy, agentOptions, terms, localTermStart, termStart, localTermSize, mailNow, checkSetup,
   agentStatus, installed, signIns, setup, testAuthNow, signInTabs, conf, writeJson, mcp, cliInfo, cliInstall, confirmOwner, allStores,
@@ -145,7 +144,7 @@ function take(o) {
     calState = calState, calGo = calGo, calDay = calDay, hooksOf = hooksOf, accessView = accessView, accessSet = accessSet,
     accessMenu = accessMenu, hookSet = hookSet, connHooks = connHooks, designDir = designDir, showDesignPage = showDesignPage,
     designChanged = designChanged, ownPage = ownPage, askTo = askTo, askSend = askSend, noteOut = noteOut,
-    taskFilePath = taskFilePath, runFile = runFile, runInTaskTerm = runInTaskTerm, FILE_KEY = FILE_KEY, PAGES_SEEN = PAGES_SEEN,
+    taskFilePath = taskFilePath, runInTaskTerm = runInTaskTerm, FILE_KEY = FILE_KEY, PAGES_SEEN = PAGES_SEEN,
     cardsWait = cardsWait, signWaits = signWaits, cardFront = cardFront, showUse = showUse, paneMine = paneMine,
     showTab = showTab, writings = writings, leftOf = leftOf, leftOut = leftOut, answerTask = answerTask, needsAll = needsAll,
     needsPastNow = needsPastNow, pastList = pastList, pastOpen = pastOpen, placeAt = placeAt, openProject = openProject, findAgy = findAgy, agentOptions = agentOptions,
@@ -982,7 +981,7 @@ async function pageCommand(t, cmd, arg) {
         if (as === 'copy' || !as) return saveTo(base, ext, (out) => fs.copyFileSync(p, out));
         const fmt = { png: 'png', jpg: 'jpeg', heic: 'heic', tiff: 'tiff', pdf: 'pdf' }[as];
         if (!fmt) throw new Error('Export as PNG, JPEG, HEIC, TIFF or PDF.');
-        return saveTo(base, as, (out) => (ext === as || (ext === 'jpeg' && as === 'jpg') ? fs.copyFileSync(p, out) : saved(out, (to) => runFile(...CONVERT.picture(p, to, { kind: fmt })))));
+        return saveTo(base, as, (out) => (ext === as || (ext === 'jpeg' && as === 'jpg') ? fs.copyFileSync(p, out) : CONVERT.make(p, out, { kind: fmt })));
       }
       return { tab: (await fileView(a.id, fileUrl(a.id, a.name))).id };
     }

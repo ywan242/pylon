@@ -797,4 +797,4 @@ function keepSignIns(ses) {
 }
 // Everything is there now: each piece gets what the others and main.js have. The stores follow in start, as they're made.
 for (const p of PARTS) give(p);
-app.whenReady().then(() => DOCK.start(TEST_COPY)).then(plainUserAgent).then(start).catch((e) => { console.error(e); app.quit(); });
+app.whenReady().then(() => DOCK.start(TEST_COPY)).then(plainUserAgent).then(() => app.hasSingleInstanceLock() && start()).catch((e) => { console.error(e); app.quit(); });
