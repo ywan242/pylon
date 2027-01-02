@@ -7,6 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFile, spawn } = require('child_process');
+const { logUrls } = require('./log-urls');
 const KEEP = require('./keep');
 const PACKAGES = require('./packages');
 
@@ -104,7 +105,7 @@ function makeImprove(o) {
   const gitDir = () => path.join(ROOT, '.git');
 
   /* ---------- The test copy ---------- */
-  const log = (s) => { for (const l of String(s).split('\n')) if (l.trim()) T.logs.push(l); if (T.logs.length > 600) T.logs.splice(0, T.logs.length - 600); };
+  const log = (s) => { for (const l of String(s).split('\n')) if (l.trim()) T.logs.push(logUrls(l)); if (T.logs.length > 600) T.logs.splice(0, T.logs.length - 600); };
   async function json(p) { const r = await fetch(`http://127.0.0.1:${T.port}${p}`); return r.json(); }
   async function targets() { return (await json('/json')).filter((t) => t.type === 'page'); }
   // agents: how many real ones may work at once in it (src/crowd.js); not said: as before, in a restart, else its own number.
@@ -132,7 +133,8 @@ function makeImprove(o) {
     if (fs.existsSync(lib)) env.DYLD_INSERT_LIBRARIES = lib;
     T.proc = spawn(exe, ['-r', path.join(__dirname, 'unseen.js'), src, `--remote-debugging-port=${T.port}`], { cwd: src, env, stdio: ['ignore', 'pipe', 'pipe'] });
     T.started = Date.now();
-    T.proc.stdout.on('data', log); T.proc.stderr.on('data', log);
+    // A URL can straddle writes. Keep the two streams separate until each line is complete.
+    for (const input of [T.proc.stdout, T.proc.stderr]) require('readline').createInterface({ input }).on('line', log);
     const p = T.proc;
     if (p.pid) noted(p.pid);
     p.on('exit', (c) => { if (T.proc && T.proc !== p) return; log(`[the test copy closed${c ? ' with code ' + c : ''}]`); if (T.proc) { T.proc = null; sweep().catch((e) => console.error('Test copies:', e.message)); } });

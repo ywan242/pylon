@@ -9,6 +9,7 @@ const path = require('path');
 const { execFile } = require('child_process');
 const { KEYLIKE } = require('./tools');
 
+const { logUrls } = require('./log-urls');
 const MOST = 1e6; // the file, before it starts anew (the one before is kept as .1)
 const time = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
 
@@ -17,11 +18,17 @@ class Log {
   // Said before Pylon knew where its data is: written now.
   open(file) {
     this.file = file;
+    for (const f of [file, file + '.1']) {
+      try {
+        const old = fs.readFileSync(f, 'utf8'), safe = logUrls(old);
+        if (old !== safe) fs.writeFileSync(f, safe);
+      } catch (e) { /* missing or read-only: tail also filters on read */ }
+    }
     try { this.size = fs.statSync(file).size; } catch (e) { this.size = 0; }
     const l = this.held; this.held = [];
     for (const x of l) this.put(x);
   }
-  add(kind, text) { this.put(`${time()} ${kind} ${clean(String(text).slice(0, 4000)).replace(/\n/g, '\n    ').slice(0, 3000)}\n`); }
+  add(kind, text) { this.put(`${time()} ${kind} ${clean(logUrls(String(text)).slice(0, 4000)).replace(/\n/g, '\n    ').slice(0, 3000)}\n`); }
   put(s) {
     if (!this.file) { if (this.held.length < 500) this.held.push(s); return; }
     try {
@@ -33,7 +40,7 @@ class Log {
   // The end of it. → text
   tail(bytes) {
     let s = '';
-    for (const f of [this.file + '.1', this.file]) try { s += fs.readFileSync(f, 'utf8'); } catch (e) { /* none */ }
+    for (const f of [this.file + '.1', this.file]) try { s += logUrls(fs.readFileSync(f, 'utf8')); } catch (e) { /* none */ }
     return s.length > bytes ? s.slice(-bytes).replace(/^[^\n]*\n/, '') : s;
   }
 }
