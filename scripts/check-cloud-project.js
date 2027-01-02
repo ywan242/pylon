@@ -13,6 +13,7 @@ const { Refused } = require('../src/account');
 const { commands } = require('../src/cloud-cmd');
 const { Events } = require('../src/cloud-events');
 const { Online, vaultFor, guess } = require('../src/cloud-project');
+const { makePage } = require('../src/cloud-project-page');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cloud-project-')), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), copy = (x) => JSON.parse(JSON.stringify(x));
 const b64 = (v) => Buffer.from(v).toString('base64url'), sha = (v) => crypto.createHash('sha256').update(v).digest('hex');
@@ -58,7 +59,8 @@ function world({ card = 'done', task = 't1', tax = true, payer = true } = {}) {
     Object.assign(x, { version: x.version + 1, state: 'running', address: 'https://shop.pylon.test/', now: v, last_failed: undefined }); x.versions.unshift({ version: x.version, at: '2027-01-02T12:00:00Z', agent: 'Ann', note: v.note, same_as: v.same_as, v }); say('version', { version: x.version });
   };
   const begin = (v) => { const x = w.x; x.going = v; x.state = x.now ? 'changing' : 'creating'; x.machines = Object.fromEntries(programs(v.parts).map((p) => [p, `m${++w.ids}`])); if (!w.slow) setTimeout(w.go, 8); };
-  const shown = () => { const x = w.x, v = x.going || x.now, all = x.going ? [...new Set([...v.secrets])] : x.now.secrets; return copy({ id: x.id, name: x.name, kind: 'project', offer: 'project', state: x.state, health: x.health, tier: x.tier, month_micros: x.month_micros, version: x.now ? x.version : undefined, address: x.address, ordered_by: { jkt: 'me', agent: 'Ann' }, next_bill: '2027-02-14',
+  const shown = () => { const x = w.x; if (x.state === 'copy') return { id: x.id, name: x.name, kind: 'project', offer: 'project', state: 'copy', tier: x.tier, copy_until: '2027-03-01' }; return of(x); };
+  const of = (x) => { const v = x.going || x.now, all = x.going ? [...new Set([...v.secrets])] : x.now.secrets; return copy({ id: x.id, name: x.name, kind: 'project', offer: 'project', state: x.state, health: x.health, health_part: x.health_part, health_why: x.health_why, health_since: x.health_since, tier: x.tier, month_micros: x.month_micros, version: x.now ? x.version : undefined, address: x.address, ordered_by: { jkt: 'me', agent: 'Ann' }, next_bill: '2027-02-14',
     parts: Object.entries(v.parts).map(([part, p]) => ({ part, kind: p.kind, answers: p.answers, uses: p.uses, state: 'there' })), files: v.files, secrets: all.map((name) => ({ name, set: !!x.set[name] })), seals: Object.fromEntries(Object.entries(x.machines).map(([p, id]) => [p, machine(id)])), last_failed: x.last_failed, domains: x.domains }); };
   const had = (name) => { if (w.down) throw new Refused('down', 'Pylon’s cloud doesn’t answer.', { down: true }); if (!w.x || w.x.name !== name) no('not_found', 'No such thing.'); return w.x; };
   async function change(which, what, b) {
@@ -83,6 +85,11 @@ function world({ card = 'done', task = 't1', tax = true, payer = true } = {}) {
       const t = LADDER.find((y) => y.includes.programs >= programs(old.v.parts).length); if (rank(t.tier) > rank(x.tier)) { if (b.tier !== t.tier) no('needs_tier', 'It needs a higher tier.', { tier: t.tier, month_micros: t.month_micros }); x.tier = t.tier; x.month_micros = t.month_micros; }
       begin({ ...old.v, same_as: old.version, note: `as version ${old.version}` }); return { id: x.id, name: x.name, state: 'changing' };
     }
+    if (b.from) { // (as it was, with its data: on a new machine, which knows no secrets)
+      const was = w.x; if (!was || was.name !== b.from || was.state !== 'copy') no('not_found'); if (b.choices.parts) no('bad_request', 'It begins as the other one was.');
+      const t = LADDER.find((y) => y.includes.programs >= programs(was.now.parts).length); if (b.tier && rank(b.tier) < rank(t.tier)) no('needs_tier', 'It needs a higher tier.', { tier: t.tier, month_micros: t.month_micros });
+      w.x = { ...was, tier: b.tier || t.tier, month_micros: LADDER[rank(b.tier || t.tier)].month_micros, id: `prj_${++w.ids}`, version: 0, set: {}, versions: [], domains: [], now: undefined, address: undefined, last_failed: undefined }; begin({ parts: was.now.parts, files: was.now.files, secrets: was.now.secrets }); return { ...shown(), now_micros: 5.4e6, now: { tax_micros: 4e5 }, copy_is_now: 'shop-copy' };
+    }
     const c = b.choices, files = filesOf(c), k = check({ ...b, ...c, files });
     if (k.wrong.length) no('bad_project', 'It isn’t right.', { wrong: k.wrong }); if (k.needs.drop) no('drops_data', 'It would remove data.', { drop: k.needs.drop });
     for (const f of Object.values(c.files)) if (!w.ups.has(f) && !(w.x && w.x.now && Object.values(w.x.now.files).includes(f))) no('bad_files', 'These files aren’t here.', { upload: ['site'] });
@@ -95,7 +102,7 @@ function world({ card = 'done', task = 't1', tax = true, payer = true } = {}) {
   const cloud = { change, buy, payer: async () => { await change('payment', 'payers', {}); await change('cloud', 'payer', {}); },
     async get(which, what, q) {
       if (what === 'events') { const l = w.events.filter((e) => e.n > q.after); if (!l.length && q.wait) await sleep(4); return { events: copy(l) }; }
-      if (what === 'offers') return { offers: [{ offer: 'project', tiers: LADDER }] };
+      if (what === 'offers') return { offers: [{ offer: 'project', kind: 'project', rate: 'project-1', tiers: LADDER }] };
       const x = had(q.name); if (what === 'show') return shown(); if (what === 'versions') return { versions: x.versions.map(({ v, ...y }, i) => copy({ ...y, now: !i })) }; throw new Error(what);
     },
     async ask(which, how, what, b) { assert.strictEqual(what, 'project/check'); if (w.down) throw new Refused('down', 'Pylon’s cloud doesn’t answer.', { down: true }); return check(b); },
@@ -113,7 +120,7 @@ function world({ card = 'done', task = 't1', tax = true, payer = true } = {}) {
     const run = commands({ account, cloud, asks, vault, online: w.online, pylons: { is: () => false, connectedTo: () => false, waited: { for: () => Object.assign(() => {}, { said() {} }) } }, opener: { forget() {} }, open: async () => {}, reach: (p) => p, polls: 4, longest: w.longest, work: () => ({ id: 'p1', name: 'The Shop' }), edits: async () => w.edits, ordered: (id, t) => w.ev.ordered(id, t) });
     w.pyl = (argv, ctx = task ? { task } : {}) => run(Array.isArray(argv) ? argv : argv.split(' '), 'Ann', ctx);
   };
-  w.again();
+  Object.assign(w, { cloud, asks }); w.again();
   w.close = () => { if (w.ev.stop) w.ev.stop.abort(); };
   w.did = (what) => w.calls.filter((c) => c.what === what);
   w.heard = () => Object.values(w.ev.all).some((m) => m.n === w.n); // (all there was)
@@ -223,6 +230,34 @@ const TESTS = {
     assert.match(good(await w.pyl('back shop')), /as it was in version before|that’s version 3 now.*data stayed/); assert.deepStrictEqual([w.did('back')[0].with_data, w.cards.length], [false, 1]); good(await w.pyl('back shop 2 --with-data')); assert.deepStrictEqual([w.did('back')[1].version, w.did('back')[1].with_data], [2, true]);
     fs.writeFileSync(path.join(d, 'cloud.json'), JSON.stringify(pages)); good(await w.pyl(['online', d, '--drop', 'data'])); w.x.tier = 'Free'; w.x.month_micros = 0; good(await w.pyl('back shop 1')); assert.deepStrictEqual([w.cards.length, w.cards[1].title, w.did('back').at(-1).tier], [2, 'Go back with The Shop, for $10 a month', 'Basic']);
     good(await w.pyl('back shop x'), 64); w.fails = {}; assert.match(good(await w.pyl('back shop 2'), 1), /didn’t go online.*still online/); w.close();
+  },
+  async 'a removed one comes back with the same command, with its data: one card, then what’s new'() {
+    const w = world(), d = shop({}, { ...SHOP, secrets: ['STRIPE_KEY'] }); good(await w.pyl(['secret', 'shop', 'STRIPE_KEY', '--vault', 'Stripe key'])); good(await w.pyl(['online', d])); const was = w.x.id; await w.pyl('remove shop'); w.x.state = 'copy';
+    assert.match(good(await w.pyl(['online', d, '--check'])), /was removed\. It would come back with its data/); assert.match(good(await w.pyl('back shop'), 1), /pyl cloud online <folder> brings it back, with its data/);
+    assert.match(good(await w.pyl(['online', d])), /^shop is online again, with its data\.[^]*Paid now/); assert.notStrictEqual(w.x.id, was);
+    assert.deepStrictEqual([w.cards.length, w.cards[1].title, w.did('new').at(-1).from, w.x.set.STRIPE_KEY, w.did('change').length, w.news.length], [2, 'Put The Shop online for $10 a month', 'shop', 'made-up-stripe-value', 0, 0]); assert.match(w.cards[1].detail, /Its data comes back\.$/);
+    w.x.state = 'copy'; fs.writeFileSync(path.join(d, 'dist/index.html'), 'newer'); assert.match(good(await w.pyl(['online', d])), /Version 2 of shop is online/); assert.deepStrictEqual([w.cards.length, w.did('change').length], [3, 1]);
+    // What it was needs more than what it is now: asked for that, never a fee nobody saw.
+    w.x.state = 'copy'; w.x.now = { ...w.x.now, parts: { ...w.x.now.parts, b: { kind: 'program', start: 'x' }, c: { kind: 'program', start: 'x' } } }; good(await w.pyl(['online', d])); assert.deepStrictEqual([w.cards.at(-1).title, w.did('new').at(-1).tier, w.x.tier, Object.keys(w.x.now.parts).length], ['Put The Shop online for $29 a month', 'Plus', 'Plus', 3]); w.cards.length = 3;
+    w.x.tier = 'Basic'; w.x.month_micros = 10e6;
+    // As pyl cloud order has it, too: never without the card, and with its secrets.
+    good(await w.pyl('order project --name shop'), 64); w.x.state = 'copy'; assert.match(good(await w.pyl('order project --name shop --from shop')), /^shop is online, as shop was\./); assert.deepStrictEqual([w.cards.length, w.x.set.STRIPE_KEY, w.news.length], [4, 'made-up-stripe-value', 0]);
+    // A secret that left the vault: it says what it waits for, at once, and goes on with another.
+    w.x.state = 'copy'; w.items.shift(); assert.match(good(await w.pyl('order project --name shop --from shop'), 1), /^shop waits for STRIPE_KEY\. For each: pyl cloud secret shop STRIPE_KEY/); assert.match(good(await w.pyl(['online', d]), 1), /waits for STRIPE_KEY/); w.close();
+  },
+  async 'its page: every word and figure; what its user clicks wakes no agent'() {
+    const w = world(), d = shop(), said = []; good(await w.pyl(['online', d, '--note', 'The first'])); fs.writeFileSync(path.join(d, 'server/main.js'), 'two'); w.edits = [{ id: 'e2', name: 'Bigger photos', by: 't1', at: 2 }, ...w.edits]; good(await w.pyl(['online', d, '--note', 'Bigger photos']));
+    const t1 = { id: 't1', name: 'Site' }, p = { id: 'p1' }, page = makePage({ cloud: w.cloud, asks: w.asks, online: w.online, projects: { projects: () => new Map([['p1', p]]), projectOf: () => p, projectLead: () => t1 }, conns: { task: (id) => (id === 't1' ? t1 : null) }, busy: () => false, ofPylon: () => false, newAgent: () => said.push('new'), reply: (t, s) => said.push(`${t.name}: ${s}`), open: () => {} });
+    const see = async () => { await w.online.look('shop', true); return (await page.view('p1')).list[0]; };
+    let x = await see(); assert.deepStrictEqual([x.address, x.state, x.tier, x.changes, x.note, x.parts.map((y) => y.name), x.versions.map((v) => [v.version, v.note, v.now])], ['shop.pylon.test', { look: 'ok', word: 'Running well' }, 'Basic, $10 a month', null, null, ['Website', 'Program', 'Database'], [[2, 'Bigger photos', true], [1, 'The first', false]]]);
+    w.edits = [{ id: 'e4', name: 'Prices', by: 't1', at: 4 }, { id: 'e3', name: 'Saved after it', by: 't1', at: 3 }, ...w.edits]; x = await see(); assert(x.changes.names.includes('Prices'));
+    assert.deepStrictEqual(await page.act({ id: 'p1', do: 'put', name: 'shop' }), { asked: 'Site' }); assert.deepStrictEqual(said, ['Site: Put this online.']);
+    const n = w.news.length; assert(!(await page.act({ id: 'p1', do: 'back', name: 'shop', version: 1 })).fault); await until(() => w.x.version === 3 && w.heard()); await sleep(30); x = await see(); assert.match(x.note.say, /^Version 3, the same as version 1\. Its data stayed\./); assert.strictEqual(w.news.length, n, 'going back on the page woke its agent');
+    // One that fails is its agent's to look at.
+    w.fails = {}; await page.act({ id: 'p1', do: 'back', name: 'shop', version: 2 }); await until(() => w.news.length > n); assert.match(w.news.at(-1).text, /didn’t go online/); x = await see(); assert.deepStrictEqual(x.note, { bad: 'Version 4 didn’t start.', say: 'Version 3 is still online.' });
+    w.x.health = 'down'; w.x.health_part = 'api'; w.x.health_why = 'api doesn’t answer'; w.x.health_since = new Date().toISOString(); x = await see(); assert.deepStrictEqual([x.state.look, x.trouble.agent.name], ['bad', 'Site']); assert.match(x.state.word, /^Down since /); w.x.health = 'ok';
+    await page.act({ id: 'p1', do: 'remove', name: 'shop' }); x = await see(); assert.deepStrictEqual([x.state.word, x.can.put, x.can.remove, x.parts.length], ['Removed', true, false, 0]);
+    assert.strictEqual((await page.act({ id: 'p1', do: 'pause', name: 'other' })).fault.word, 'not_found'); assert.strictEqual(await page.view('p2'), null); w.close();
   },
   async 'its own domain: the lines, no waiting; its agent hears the rest'() {
     const w = world(); good(await w.pyl(['online', shop()])); assert.match(good(await w.pyl('domain shop moss.test')), /CNAME {2}moss\.test {2}→ {2}shop\.pylon\.test\n.*TXT/); assert.match(good(await w.pyl('show shop')), /moss\.test waits/);

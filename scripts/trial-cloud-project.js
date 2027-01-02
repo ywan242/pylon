@@ -15,7 +15,7 @@ const { makeAsks } = require('../src/cloud-asks');
 const { Online, vaultFor } = require('../src/cloud-project');
 const MK = require('../src/made-keys');
 
-const code = process.argv[2], PORTS = { identity: 4781, payment: 4782, cloud: 4783 }, at = (k) => `http://127.0.0.1:${PORTS[k]}`;
+const code = process.argv[2], FIRST = Number(process.env.TRIAL_PORT) || 4781, PORTS = { identity: FIRST, payment: FIRST + 1, cloud: FIRST + 2 }, at = (k) => `http://127.0.0.1:${PORTS[k]}`;
 if (!code || !fs.existsSync(path.join(code, 'trial/start.js'))) { console.error('node scripts/trial-cloud-project.js <the folder of Cloud’s code>'); process.exit(64); }
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'trial-project-')), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), file = (n) => path.join(dir, n);
 const until = async (f, what, ms = 20000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(50)) { const r = await f(); if (r) return r; } throw new Error(`waited for ${what}`); };
@@ -74,6 +74,9 @@ async function browser(url) {
     ok(await pyl('secret', 'shop', 'STRIPE_KEY', '--vault', 'Stripe key')); await until(async () => (await show()).state === 'running', 'it runs again');
     ok(await pyl('pause', 'shop')); ok(await pyl('go-on', 'shop'));
     ok(await pyl('remove', 'shop')); await until(() => !online.names('p1').length || online.mark('p1') === '', 'it left the panel');
+    write(d, { 'db/001-first.sql': "create table orders (id integer primary key, what text); insert into orders values (1, 'tea');" });
+    const n = cards.length; ok(await pyl('online', d, '--check'), /was removed/); ok(await pyl('online', d, '--note', 'Back'), /shop is online again, with its data|Version 2 of shop is online/); assert.strictEqual(cards.length, n + 1);
+    x = await show(); assert.match(await get(`${x.address}api`), /tea/, 'its data didn’t come back'); ok(await pyl('remove', 'shop')); await until(async () => (await show()).state === 'copy', 'it’s a copy'); ok(await pyl('order', 'project', '--name', 'shop', '--from', 'shop'), /is online, as shop was/);
     assert(!fs.readdirSync(dir).some((f) => fs.statSync(file(f)).isFile() && fs.readFileSync(file(f), 'utf8').includes('made-up-stripe')), 'the secret is in a file'); assert(!said.includes('made-up-stripe'), 'the secret is in Cloud’s log');
     console.log('\ncards:', cards.map((c) => c.title).join(' | '), '\nnews:', news.join(' | ') || 'none', '\n\nAgainst the trial: all right.');
   } catch (e) { bad = 1; console.error(`\n${e.stack}\n\nThe services said last:\n${said.slice(-1500)}`); }

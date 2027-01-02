@@ -200,6 +200,7 @@ function commands(o) {
       if (!x) return bad(`There’s no “${words[0]}”. There are: ${offers.map((y) => y.offer).join(', ')}.`);
       const tiers = (x.tiers || []).map((t) => t.tier), tier = opt.tier && tierOf(opt.tier, tiers);
       if (tier && tiers.length && !tiers.includes(tier)) return bad(`${x.offer} has no tier “${flat(opt.tier, 60)}”. It has ${tiers.join(', ')}.`);
+      if (x.kind === 'project') return R.order({ x, tier, opt, agent, ctx, more });
       const said = await files(opt, agent, ctx);
       const what = { agent, offer: x.offer, rate: x.rate, name: opt.name, choices: opt.choice, ...(tier && { tier }), ...await B.from(opt.from, x.kind, more) };
       const made = await (x.kind === 'pylon' ? o.pylons.order(what, ctx) : buy('new', what, ctx)); // (this Mac connects with that one by itself)

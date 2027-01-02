@@ -51,7 +51,8 @@ const sentence = (s) => { const t = flat(s, 300).replace(/\.$/, ''); return t ? 
 // What it consists of. A part's bar is its share of what the tier has for all of them; without a figure there's none.
 function inside(x) {
   const inc = x.includes || {}, use = x.use || {}, of = (n, m) => (m > 0 ? Math.min(100, Math.round(n / m * 100)) : null), sites = (x.parts || []).filter((p) => p.kind === 'website').length, twice = (k) => x.parts.filter((p) => p.kind === k).length > 1;
-  return (x.parts || []).map((p) => {
+  const order = Object.keys(KIND), nth = (p) => (order.indexOf(p.kind) + 1 || 9);
+  return [...(x.parts || [])].sort((p, q) => nth(p) - nth(q)).map((p) => {
     const gb = (p.use || {}).kept_gb, down = x.health === 'down' && x.health_part === p.part, r = { part: flat(p.part, 40), kind: p.kind, name: `${KIND[p.kind] || flat(p.kind, 40)}${twice(p.kind) ? `, ${flat(p.part, 40)}` : ''}`, bar: null, num: '', down };
     if (p.kind === 'website' && sites === 1 && use.visit !== undefined) return { ...r, bar: of(use.visit, inc.visit), num: `${number(use.visit)} ${Number(use.visit) === 1 ? 'visit' : 'visits'}` };
     if (p.kind === 'program') return { ...r, num: down || x.state !== 'running' ? '' : 'Always running' };
@@ -72,7 +73,7 @@ function facts(l, { agent, now = Date.now() }) {
       changes: new_.length ? { n: new_.length, names: new_.slice(0, 4).map((e) => flat(e.name, 120)) } : null,
       parts: x.state === 'copy' ? [] : inside(x), tier: x.state === 'copy' || !x.tier ? '' : `${flat(x.tier, 60)}${Number(x.month_micros) ? `, ${fee(x.month_micros)}` : ''}`,
       versions: x.state === 'copy' ? [] : versions.map((v) => ({ version: v.version, note: v.same_as ? `The same as version ${v.same_as}` : flat(v.note, 200) || (v.version === 1 ? 'The first one online' : ''), at: Date.parse(v.at) || 0, now: !!v.now, down: !!v.now && bad })),
-      domains: x.state === 'copy' ? [] : (x.domains || []).filter((d) => ['waiting', 'leads_elsewhere'].includes(d.state)).map((d) => ({ domain: flat(d.domain, 260), away: d.state === 'leads_elsewhere', say: d.wrong ? sentence(d.wrong) : '', records: (d.records || []).filter((r) => !r.instead_of).map((r) => ({ type: flat(r.type, 10), name: flat(r.name, 260), value: flat(r.value, 400) })) })),
+      domains: x.state === 'copy' ? [] : (x.domains || []).filter((d) => ['waiting', 'leads_elsewhere'].includes(d.state)).map((d) => ({ domain: flat(d.domain, 260), away: d.state === 'leads_elsewhere', say: d.wrong && !/^neither line/i.test(d.wrong) ? sentence(d.wrong) : '', records: (d.records || []).filter((r) => !r.instead_of).map((r) => ({ type: flat(r.type, 10), name: flat(r.name, 260), value: flat(r.value, 400) })) })),
       // The fee ends with the bill that's next. (A free one has none.)
       until: Number(x.month_micros) && x.next_bill ? date(x.next_bill) : '',
       copyDays: Number(x.copy_days) || 0,

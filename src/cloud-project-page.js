@@ -7,7 +7,7 @@ const { facts } = require('./cloud-project-view');
 const HOUR = 3600000;
 const SAYS = 'Put this online.';
 
-// o: { account, cloud, asks, online, projects: projects-main.js, conns, reply(task, text), open(task), busy(task), newAgent(project) }
+// o: { account, cloud, asks, online, projects: projects-main.js, conns, reply(task, text), open(task), busy(task), ofPylon(project), newAgent(project) }
 function makePage(o) {
   const { cloud, asks, online } = o;
   let offer = { at: 0, has: false };
@@ -17,7 +17,7 @@ function makePage(o) {
     return offer.has;
   }
   const agent = (id) => { const t = id && o.conns.task(id); return t && !t.archived ? { id: t.id, name: t.name || '', busy: !!o.busy(t) } : null; };
-  const project = (id) => { const p = o.projects.projects().get(String(id || '')); return p && !p.archived && !o.projects.ofPylon(p) ? p : null; };
+  const project = (id) => { const p = o.projects.projects().get(String(id || '')); return p && !p.archived && !o.ofPylon(p) ? p : null; };
   // → { put: the button shows, list: what's online (cloud-project-view.js) }, or null: nothing of it shows
   async function view(id) {
     const p = project(id);
@@ -39,7 +39,8 @@ function makePage(o) {
       case 'pause': return cloud.change('cloud', 'pause', { ...who, on: true });
       case 'go-on': return asks.buy('pause', { ...who, on: false }, {});
       // A version from before, again, as a new one. tier: the user said yes to the higher one it needs.
-      case 'back': return asks.buy('back', { ...who, version: Number(x.version), with_data: false, ...(x.tier && { tier: String(x.tier) }) }, {});
+      // (Its user did it here: its agent isn't woken for it.)
+      case 'back': online.keep(name, { failed: null, sent: { print: '', before: 0, at: '', by: '', here: true } }); return asks.buy('back', { ...who, version: Number(x.version), with_data: false, ...(x.tier && { tier: String(x.tier) }) }, {});
       case 'remove': return cloud.change('cloud', 'remove', { ...who, keep_copy: true });
       default: throw new Refused('misuse', `No ${x.do}.`);
     }

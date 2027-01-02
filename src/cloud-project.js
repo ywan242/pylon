@@ -146,7 +146,7 @@ class Online {
     if (e.what === 'missed') { this.seen.clear(); return false; }
     const name = this.named(e.id), b = name && this.of(name);
     if (e.what === 'health' && (!b || e.health !== 'down')) { if (b) this.look(name); return true; }
-    const waited = this.waited.takes(e);
+    const waited = this.waited.takes(e), here = !!b && !!(b.sent || {}).here; // (here: its user went back to it, on its page)
     if (!b) return waited;
     if (e.what === 'tier' && e.by_itself) this.keep(name, { moved: { tier: e.tier, fee: e.month_micros, at: Date.now() } });
     if (e.what === 'state' && ['gone', 'failed'].includes(e.state)) { this.keep(name, { id: '', online: null, last: null, moved: null, sent: null }); this.seen.delete(name); return waited; }
@@ -155,7 +155,7 @@ class Online {
     if (e.what === 'version' && !waited) this.keep(name, { sent: null, failed: null, online: { version: e.version, at: Date.now(), from: (b.sent || {}).at || '', by: (b.sent || {}).by || '' } });
     if (e.what === 'version_failed' && !waited) this.keep(name, { sent: null, failed: { version: e.version, at: Date.now() } });
     this.look(name, true);
-    if (e.what !== 'secrets_needed' || waited) return waited;
+    if (e.what !== 'secrets_needed' || waited) return waited || (e.what === 'version' && here);
     // (Its command is over. What the user allowed already goes now; only the rest is news for the agent.)
     const keys = [...new Set(Object.values(e.needs || {}).flat())], all = keys.length > 0 && keys.every((k) => this.may(name, k));
     if (keys.some((k) => this.may(name, k))) this.o.cloud.get('cloud', 'show', { name }).then((x) => this.giveMissing(name, x)).catch((x) => console.error(`The secrets of ${name}:`, x.message));
@@ -197,7 +197,8 @@ class Online {
     s.now = (async () => {
       try {
         const [x, v] = await Promise.all([this.o.cloud.get('cloud', 'show', { name }), this.o.cloud.get('cloud', 'versions', { name }).catch((e) => { if (e.down) throw e; return { versions: [] }; })]);
-        if (b && b.id && x.id !== b.id) return; // (another thing has its name by now)
+        // (Removed and brought back elsewhere, it has another id. Another kind of thing with its name isn't it.)
+        if (b && b.id && x.id !== b.id) { if (b.id !== (this.of(name) || {}).id) return; this.keep(name, { id: x.kind === 'project' ? x.id : '', online: null, last: null, moved: null, failed: null, sent: null }); if (x.kind !== 'project') return; }
         const was = JSON.stringify([s.x, s.versions]);
         Object.assign(s, { x, versions: v.versions || [], at: Date.now(), down: '' });
         this.took(name, x);

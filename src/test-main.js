@@ -78,6 +78,9 @@ async function testCommand(cmd, arg) {
   }
   if (cmd === 'test-remote') return devices.remote(...(Array.isArray(arg) ? [arg[0], arg.slice(1)] : ['', []])); // as pyl remote does
   if (cmd === 'test-report') return arg ? devices.report(String(arg)) : pylonReport(''); // as pyl pylon report does
+  // A pyl command as that agent's own, without an AI to write it: {task, argv} → { out, code }. Its cards are in its conversation as ever.
+  if (cmd === 'test-pyl') { const t = conns.task(String(arg.task)); return cmdScope.run({ prompts: new Set(), task: t.id }, () => pylon.command(arg.argv, Object.assign(pylContext({ agent: 'Claude Code', task: t.id, turn: turnKeys.get(t.id) }), { userTask: true }))); }
+  if (cmd === 'test-pay') return require('./account-main').played({ play: String(arg || 'card') }); // the trial's pretend card: put in, or refused
   if (cmd === 'test-hold') { const until = Date.now() + Math.min(5000, Number(arg) || 1000); while (Date.now() < until); return true; }
   if (cmd === 'test-fake-ai') {
     // How much of its plan is used, as ai-usage.js would say it: {claude: {plan: 'Max', windows: [{name: 'week', used: 91, resets: …}], full: false, until: 0}}.

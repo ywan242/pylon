@@ -24,7 +24,7 @@ const opened = [];
 let it = null, toast = () => {}, open = async () => {};
 
 // o: { settings, safe, reach(file, writing, ctx), tell(), log(how), toast, wake(task, { text, full }): tells an agent, hears(task): cloud-events.js's, devices, card: what account-card.js takes,
-//   vault, conns, projects: projects-main.js, wsOf(task), sendPages, pushState, reply(task, text), open(task), busy(task), newAgent(project) }
+//   vault, conns, projects: projects-main.js, wsOf(task), sendPages, pushState, reply(task, text), open(task), busy(task), ofPylon(project), newAgent(project) }
 function setUp(o) {
   const file = (n) => path.join(app.getPath('userData'), n), ask = (...a) => net.fetch(...a);
   open = async (url) => { if (test) opened.push(url); else await shell.openExternal(url); };
@@ -45,7 +45,7 @@ function setUp(o) {
   const vault = vaultFor(o.vault, MK, o.wsOf), edits = (id) => o.projects.projects().versions(id), work = (task) => { const p = o.projects.projectOf(o.conns.task(task)); return p && { id: p.id, name: p.name }; };
   online = new Online({ account, cloud, asks, file: file('cloud-projects.json'), servers, vault, work, edits, tell: (id) => { o.sendPages('project', id); o.pushState(); },
     line: (task, s) => { const t = o.conns.task(task); if (t) { o.conns.updateTask(task, { steps: t.steps.concat([{ kind: 'online', ...s, at: Date.now() }]) }); o.sendPages('tasks', null); } } });
-  page = makePage({ account, cloud, asks, online, projects: o.projects, conns: o.conns, reply: o.reply, open: o.open, busy: o.busy, newAgent: o.newAgent });
+  page = makePage({ account, cloud, asks, online, projects: o.projects, conns: o.conns, reply: o.reply, open: o.open, busy: o.busy, ofPylon: o.ofPylon, newAgent: o.newAgent });
   D.on('reached', (h) => keys.reached(h));
   it = { account, cloud, opener, events, pylons, online, page, cmd: commands({ pylons, online, vault, edits, work, account, cloud, opener, asks, open, reach: o.reach, ordered: (id, task) => events.ordered(id, task) }) };
   setTimeout(() => { events.look(); pylons.changed(); keys.start(); }, 10000).unref(); // (once Pylon is up: the conversations with a card are there then)
@@ -94,4 +94,5 @@ const onlinePage = (id) => (on() ? it.page.view(id) : null);
 const onlineDo = (a) => (on() ? it.page.act(a) : { fault: { word: 'off', say: 'Pylon’s cloud isn’t set up here.', needs: null } });
 const onlineMark = (project) => { const n = online(); return n ? n.mark(project) : ''; };
 
-module.exports = { online, projectOf, onlineMark, onlinePage, onlineDo, pylons, pylonsDo, setUp, on, cmd, account, who, took, view, act, opened };
+const played = (body) => (test && on() ? it.cloud.change('payment', 'test/play', body) : null); // a test copy, with the trial's pretend money
+module.exports = { played, online, projectOf, onlineMark, onlinePage, onlineDo, pylons, pylonsDo, setUp, on, cmd, account, who, took, view, act, opened };

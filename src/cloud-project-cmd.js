@@ -43,8 +43,8 @@ const record = (r) => `  ${flat(r.type, 10)}  ${flat(r.name, 260)}  →  ${flat(
 const domain = (d) => (d.state === 'online' ? [`${flat(d.domain, 260)} leads to it.`] : [`${flat(d.domain, 260)} ${d.state === 'leads_elsewhere' ? 'no longer leads to it' : 'waits'}${d.wrong ? `: ${flat(d.wrong)}` : ''}. These lines go in at the domain’s seller:`, ...(d.records || []).map(record)]);
 // All about one: what an agent asks for first, then the rest as other things have it. What secrets are sealed to is nothing for it.
 function all(x, mine) {
-  const { parts, files, seals, secrets, last_failed: failed, domains, no_address: nowhere, version, same_as, health_since: since, health_part, ...rest } = x, n = flat(x.name, 60), on = x.state !== 'copy';
-  void files; void seals; void same_as; void health_part;
+  const { parts, files, seals, secrets, last_failed: failed, domains, no_address: nowhere, version, same_as, health_since: since, health_part, copy_days: days, ...rest } = x, n = flat(x.name, 60), on = x.state !== 'copy';
+  void files; void seals; void same_as; void health_part; void days;
   const not = (secrets || []).filter((s) => !s.set).map((s) => s.name);
   return [WORDS.all(rest, mine), on && since && x.health === 'down' && `Down since ${flat(since, 16).replace('T', ' ')} UTC`, on && version && `Version: ${version}`,
     on && (parts || []).length && `Parts: ${parts.map((p) => `${flat(p.part, 40)} (${[p.kind, p.answers && `answers ${p.answers}`, (p.uses || []).length && `uses ${p.uses.join(', ')}`, p.state !== 'there' && p.state].filter(Boolean).map((w) => flat(w, 80)).join(', ')})`).join(', ')}`,
@@ -86,7 +86,7 @@ function commands(o, h) {
   const show = (name, more) => cloud.get('cloud', 'show', { name }, more);
   const there = async (name, more) => { try { return await show(name, more); } catch (e) { if (e.word === 'not_found') return null; throw e; } };
   const isProject = (x) => { if (x.kind !== 'project') throw new Refused('misuse', `That’s only for a project put online. ${x.name} is a ${flat(x.kind, 40)}.`); if (x.state === 'copy') throw new Refused('only_copy', onlyCopy(x.name)); return x; };
-  const onlyCopy = (n) => `Only a copy of a removed ${n} is left. It comes back with pyl cloud order project --name ${n} --from ${n}. Or give this one another name in ${RECIPE}.`;
+  const onlyCopy = (n) => `Only a copy of a removed ${n} is left. pyl cloud online <folder> brings it back, with its data.`;
   const moving = (x) => MOVING.includes(x.state), waits = (x) => x.state === 'changing' && (x.secrets || []).some((s) => !s.set);
 
   // The user's yes: to a fee, and to what of their vault goes to it. Asked once; the same command again knows it.
@@ -99,13 +99,26 @@ function commands(o, h) {
     if (how !== 'done') throw how === 'no' ? new Refused('not_in', `The user doesn’t want that now. Nothing was changed. Don’t ask again.`) : new Refused('not_yet', 'The user hasn’t answered yet. Nothing was changed. The card stays: run this again later.');
   }
 
+  // It was ordered: what this Pylon remembers of it from now on, so that its secrets go to it also when the command is gone.
+  function ordered(made, name, { title, proj, ctx, agent, ...sent }) {
+    P.keep(name, { id: made.id, title, failed: null, ...(proj && { project: proj.id }), ...(ctx.task && { task: ctx.task }), sent: { print: '', before: 0, at: '', by: agent, ...sent } });
+    if (ctx.task && o.ordered) o.ordered(made.id, ctx.task);
+  }
+  // The lowest tier that runs that one’s programs ('' : not known from here). One that's named in an order is also the least it ever goes
+  // down to, so only what the user or the agent chose is named, or one that can't be known: Cloud would take it at a fee nobody saw.
+  const runs = (x, tiers) => { const n = (x.parts || []).filter((p) => p.kind === 'program').length; return (x.parts || []).length && tiers.every((t) => (t.includes || {}).programs !== undefined) ? (tiers.find((t) => t.includes.programs >= n) || {}).tier || '' : ''; };
+  // (Of a removed one Cloud doesn't say them: then those this Pylon knows, if they're in the vault still.)
+  const secretsOf = (x) => (x.secrets ? x.secrets.map((s) => s.name) : Object.keys((P.of(x.name) || {}).secrets || {}).filter((k) => P.remembered(x.name, k)));
+  const secretWay = (name, key) => `pyl cloud secret ${name} ${key} --vault "<entry>"`;
+  const lacks = (name, l) => new Refused('no_secret', `${name} needs ${l.join(', ')}, which ${isAre(l)} there yet. Say where from in the user’s vault: ${secretWay(name, l[0])}. Then this again. pyl vault list has the entries.`);
+
   // How the first one ended, once it's gone again: Cloud's events say it.
   async function ended(id, more) {
     const l = ((await cloud.get('cloud', 'events', { after: 0, wait: 0 }, more).catch(() => ({}))).events || []).filter((e) => e.id === id && (e.what === 'version_failed' || (e.what === 'state' && e.why)));
     return l.filter((e) => e.what === 'version_failed').pop() || l.pop() || {};
   }
   // Waits until it has got somewhere, and gives it the secrets it may have on the way. before: the version that was online (0: none).
-  // → { x }, { x, failed } or { x, late }: it's still on its way
+  // → { x }, { x, failed } or { x, late }: it's still on its way (lack: for these secrets, which its user hasn't allowed)
   async function follow(name, { id, before, said, ctx, more }) {
     const began = Date.now();
     for (let asked = false; ;) {
@@ -118,12 +131,15 @@ function commands(o, h) {
       if (x.confirm && !asked && asks.can(ctx)) { asked = true; await h.bank(x, async () => null, ctx); continue; } // (then it goes on by itself)
       if (!moving(x)) return !before || x.version > before ? { x } : { x, failed: x.last_failed || {} };
       await P.giveMissing(name, x, more);
+      const lack = (x.secrets || []).filter((s) => !s.set && !P.may(name, s.name)).map((s) => s.name);
+      if (lack.length) return { x, late: true, lack };
       if (Date.now() - began > LONG) return { x, late: true };
       await wait(o.polls || 2000, ctx.signal);
     }
   }
   // What came of a version, in words. first: nothing was online before.
   function went(name, r, { done, first, what, task, at, before }) {
+    if (r.lack) return { out: `${what} waits for ${r.lack.join(', ')}. For each: ${secretWay(r.x.name, r.lack[0])}. Then it goes on by itself.`, code: 1 };
     if (r.late) return { out: `${what} is still on its way. You hear it when it’s online, or if it isn’t to be. Don’t do it again.\n${about(r.x)}`, code: 0 };
     if (r.failed) {
       done.said(r.x ? r.x.id : r.failed.id, 'version_failed');
@@ -151,7 +167,9 @@ function commands(o, h) {
       try {
         const files = await packed(at, recipe, { pack: h.pack, reach, without: RECIPE, holds: (t) => o.vault.holds(t, Object.values((had || {}).secrets || {}).filter((s) => s.ok).map((s) => s.item)) }), sum = print(recipe, files);
         let x = await there(name, more);
-        if (x) isProject(x);
+        const ok = () => { if (x && (x.kind !== 'project' || x.state !== 'copy')) isProject(x); }; // (a removed one comes back)
+        ok();
+        let came = '', least = ''; // (least: what the removed one needs, when that's more than this version does)
         const mine = had && had.id && x && had.id === x.id;
         if (x && moving(x) && !opt.check) {
           // The same one is on its way already (this command was cut off, say): it's only waited for. Another has to get there first.
@@ -167,29 +185,41 @@ function commands(o, h) {
           let c = await ask();
           if ((c.needs || {}).payer && !(c.wrong || []).length) { await cloud.payer(c.needs.payer, more); c = await ask(); } // (who pays, so it can say what's due)
           if ((c.wrong || []).length) throw faults(c.wrong);
-          const need = c.needs || {}, ladder = ((await cloud.get('cloud', 'offers', {}, { ...more, open: true })).offers || []).find((y) => y.offer === 'project') || { tiers: [] };
-          const want = opt.tier && h.tierOf(opt.tier, ladder.tiers.map((t) => t.tier)), rank = (t) => ladder.tiers.findIndex((y) => y.tier === t);
+          const need = c.needs || {}, gone = x && x.state === 'copy', ladder = ((await cloud.get('cloud', 'offers', {}, { ...more, open: true })).offers || []).find((y) => y.offer === 'project') || { tiers: [] };
+          const old = gone ? runs(x, ladder.tiers) : ''; least = least || old;
+          const want = (opt.tier || least) && h.tierOf(opt.tier || least, ladder.tiers.map((t) => t.tier)), rank = (t) => ladder.tiers.findIndex((y) => y.tier === t);
           if (want && rank(want) < 0) throw new Refused('misuse', `There’s no tier “${flat(opt.tier, 60)}”. There are: ${ladder.tiers.map((t) => t.tier).join(', ')}.`);
           const higher = want && rank(want) > rank(c.tier), tier = ladder.tiers.find((t) => t.tier === (higher ? want : c.tier)) || { tier: c.tier }, month = higher ? tier.month_micros : c.month_micros, was = c.now ? Number(c.now.month_micros) : 0;
-          const notSet = need.secrets || [], lack = notSet.filter((k) => !P.remembered(name, k)), moves = (c.parts || []).filter((p) => p.does !== 'stays');
+          const notSet = [...new Set([...(need.secrets || []), ...(gone ? secretsOf(x) : [])])], lack = notSet.filter((k) => !P.remembered(name, k)), moves = (c.parts || []).filter((p) => p.does !== 'stays');
           const costs = `${tierAt({ tier: tier.tier, month_micros: month })}${c.now && month !== was ? `, until now ${tierAt(c.now)}` : ''}`;
           const list = (c.parts || []).map((p) => `  ${flat(p.part, 40)} (${flat(p.kind, 20)}): ${DOES[p.does] || flat(p.does, 40)}`).join('\n');
           const left = Object.entries(files).filter(([, f]) => f.left.length).map(([k, f]) => `${k} without ${f.left.slice(0, 6).join(', ')}${f.left.length > 6 ? ` and ${f.left.length - 6} more` : ''}`).join('; ');
-          const secretWay = `pyl cloud secret ${name} ${lack[0]} --vault "<entry>"`;
-          if (opt.check) return { out: [`${c.new ? `${name} isn’t online yet. It would begin with:` : `A new version of ${name} would do this:`}`, list, `Tier: ${costs}. ${c.new ? nowWords(c) : ''}`.trim(), notSet.length && `Secrets it still needs: ${notSet.map((k) => (lack.includes(k) ? k : `${k} (from “${P.remembered(name, k).title}”)`)).join(', ')}.${lack.length ? ` ${secretWay}` : ''}`,
+          if (opt.check) return { out: [`${gone ? `${name} was removed. It would come back with its data, then as it is here:` : c.new ? `${name} isn’t online yet. It would begin with:` : `A new version of ${name} would do this:`}`, list, `Tier: ${costs}. ${c.new ? nowWords(c) : ''}`.trim(), notSet.length && `Secrets it still needs: ${notSet.map((k) => (lack.includes(k) ? k : `${k} (from “${P.remembered(name, k).title}”)`)).join(', ')}.${lack.length ? ` ${secretWay(name, lack[0])}` : ''}`,
             (need.drop || []).length && `It would remove ${need.drop.join(', ')}, with everything in it. Only with --drop ${need.drop[0]}.`, left && `Not sent: ${left}.`, 'Nothing was changed.'].filter(Boolean).join('\n'), code: 0 };
           if ((need.drop || []).length) throw new Refused('drops_data', `This version no longer has ${need.drop.join(', ')}, which ${need.drop.length === 1 ? 'goes' : 'go'} with everything in it. If the user wants that: the same with ${need.drop.map((d) => `--drop ${d}`).join(' ')}. A backup is made first. Else put it back in ${RECIPE}.`);
-          if (lack.length) throw new Refused('no_secret', `${name} needs ${lack.join(', ')}, which ${isAre(lack)} there yet. Say where from in the user’s vault: ${secretWay}. Then this again. pyl vault list has the entries.`);
+          if (lack.length) throw lacks(name, lack);
           if (x && !c.new && !moves.length && !notSet.length && !moving(x) && !higher && (x.secrets || []).map((s) => s.name).sort().join() === [...new Set(recipe.secrets)].sort().join()) {
             if (mine && had.sent) done.said(x.id, 'version'); // (it got there just now: its news may still be on its way)
             if (mine && (had.sent || !had.online)) P.isOnline(name, x, ctx.task, (had.sent || {}).at);
-            return { out: `Version ${x.version} of ${name} is online already, and nothing has changed since.\n${about(x)}`, code: 0 };
+            return { out: `${came ? `${name} is online again, with its data.` : `Version ${x.version} of ${name} is online already, and nothing has changed since.`}\n${about(x)}${came}`, code: 0 };
           }
           // What needs the user's yes: a fee that's new or higher, and what's theirs in the vault.
           const more$ = month > was ? month : 0, keys = notSet.filter((k) => !P.may(name, k)), entries = keys.map((k) => P.remembered(name, k).title), next = x ? x.version + 1 : 1;
           const first = `${flat(tier.tier, 60)}. ${nowWords(c) || 'The days until the bill are paid once it’s online.'}`;
-          await agreed(ctx, name, { money: more$, keys, view: more$ ? { title: c.new ? `Put ${title} online for ${fee(month)}` : `Put version ${next} of ${title} online for ${fee(month)}`, detail: c.new ? first : `It’s ${fee(was)} now. This version needs ${flat(tier.tier, 60)}.`, label: 'Put online', rows: rows(recipe.parts, tier.includes, entries), done: 'You said yes' }
+          await agreed(ctx, name, { money: more$, keys, view: more$ ? { title: c.new ? `Put ${title} online for ${fee(month)}` : `Put version ${next} of ${title} online for ${fee(month)}`, detail: gone ? `${first} Its data comes back.` : c.new ? first : `It’s ${fee(was)} now. This version needs ${flat(tier.tier, 60)}.`, label: 'Put online', rows: rows(recipe.parts, tier.includes, entries), done: 'You said yes' }
             : { title: `Let ${title} use ${entries.length === 1 ? `your “${flat(entries[0], 60)}”` : 'these from your vault'}?`, detail: 'It goes sealed to its own program. No agent sees it.', label: 'Allow', rows: entries.length > 1 ? rows({}, null, entries) : undefined, done: 'You allowed it' } });
+          // A removed one: as it was first, with its data. Then what's new since goes on it, as on any other.
+          if (gone) {
+            let made;
+            try { made = await asks.buy('new', { agent, name, offer: 'project', rate: c.rate, from: name, choices: {}, ...((opt.tier || least !== old || !old) && { tier: higher ? want : c.tier }) }, ctx); } catch (e) {
+              if (turn >= 2 || !(e.word === 'rate_changed' || (e.word === 'needs_tier' && (e.needs || {}).tier))) throw e;
+              least = (e.needs || {}).tier || least; continue;
+            }
+            ordered(made, name, { title, proj, ctx, agent });
+            const r = await follow(name, { id: made.id, before: 0, said: `${name} comes back.`, ctx, more }), w = went(name, r, { done, first: true, what: name, task: ctx.task, before: 0 });
+            if (w.out) return w;
+            x = r.x; came = `\n${WORDS.paidNow(made)}`; continue;
+          }
           // Its files, then the order. Between the two looks something may have changed: looked at again then.
           try {
             const sent = Object.fromEntries(await Promise.all(Object.entries(files).map(async ([k, f]) => [k, (c.upload || []).includes(k) ? await cloud.upload(f.body, agent, { signal: ctx.signal }) : f.sum])));
@@ -197,14 +227,39 @@ function commands(o, h) {
             const go = { agent, name, choices, ...((higher || need.tier || (c.new && want)) && { tier: higher ? want : c.new && want ? want : c.tier }) };
             const edits = proj ? await o.edits(proj.id).catch(() => []) : [], before = c.new ? 0 : x.version, from = (edits[0] || {}).id || '';
             const made = c.new ? await asks.buy('new', { ...go, offer: 'project', rate: c.rate }, ctx) : await asks.buy('change', go, ctx);
-            P.keep(name, { id: made.id, title, failed: null, ...(proj && { project: proj.id }), ...(ctx.task && { task: ctx.task }), sent: { print: sum, before, at: from, by: agent } });
-            if (ctx.task && o.ordered) o.ordered(made.id, ctx.task);
+            ordered(made, name, { title, proj, ctx, agent, print: sum, before, at: from });
             const r = await follow(name, { id: made.id, before, said: `Version ${before + 1} of ${name} was sent.`, ctx, more }), w = went(name, r, { done, first: c.new, what: `Version ${before + 1} of ${name}`, task: ctx.task, at: from, before });
             if (w.out) return w;
             const paid = c.new ? WORDS.paidNow(made) : month > was ? 'Nothing is paid now: the difference until the next bill goes on that bill.' : '';
-            return { out: [`Version ${r.x.version} of ${name} is online${r.x.address ? `: ${r.x.address}` : '.'}`, about(r.x), paid, left && `Not sent: ${left}.`].filter(Boolean).join('\n'), code: w.code };
-          } catch (e) { if (!['rate_changed', 'needs_tier', 'bad_files', 'name_taken'].includes(e.word) || turn >= 2) throw e; x = await there(name, more); if (x) isProject(x); }
+            return { out: [`Version ${r.x.version} of ${name} is online${r.x.address ? `: ${r.x.address}` : '.'}`, about(r.x), paid || came.trim(), left && `Not sent: ${left}.`].filter(Boolean).join('\n'), code: w.code };
+          } catch (e) { if (!['rate_changed', 'needs_tier', 'bad_files', 'name_taken'].includes(e.word) || turn >= 2) throw e; x = await there(name, more); ok(); }
         }
+      } finally { done(); }
+    },
+
+    // pyl cloud order project --from: another one that begins as one is, or as a backup of it was.
+    async order({ x: offer, tier, opt, agent, ctx, more }) {
+      const { name, from } = opt, proj = ours(ctx), had = P.of(name), title = (had && had.title) || name, done = P.waited.for(name);
+      try {
+        if (!from) throw new Refused('misuse', 'A project goes online with pyl cloud online <folder>. pyl cloud guide project says how.');
+        const was = /^bk_/.test(from) ? null : await show(from, more), secrets = was ? secretsOf(was) : [], lack = secrets.filter((k) => !P.remembered(name, k));
+        if (was && was.kind !== 'project') isProject(was);
+        if (lack.length) throw lacks(name, lack);
+        const keys = secrets.filter((k) => !P.may(name, k)), entries = keys.map((k) => P.remembered(name, k).title);
+        const least = was ? runs(was, offer.tiers) : '';
+        let made;
+        for (let t = offer.tiers.find((y) => y.tier === (tier || least)) || offer.tiers[0], n = 0; !made; n++) {
+          const parts = Object.fromEntries(((was || {}).parts || []).map((p) => [p.part, p]));
+          await agreed(ctx, name, { money: Number(t.month_micros), keys, view: { title: `Put ${title} online for ${fee(t.month_micros)}`, detail: `${flat(t.tier, 60)}. It begins as ${was ? flat(from, 60) : 'that backup'} is, with its data.`, label: 'Put online', rows: rows(parts, t.includes, entries), done: 'You said yes' } });
+          try { made = await asks.buy('new', { agent, name, offer: offer.offer, rate: offer.rate, from, choices: {}, ...((tier || n || !least) && { tier: t.tier }) }, ctx); } catch (e) {
+            const up = e.word === 'needs_tier' && offer.tiers.find((y) => y.tier === (e.needs || {}).tier);
+            if (!up || n) throw e;
+            t = up;
+          }
+        }
+        ordered(made, name, { title, proj, ctx, agent });
+        const r = await follow(name, { id: made.id, before: 0, said: `${name} was ordered.`, ctx, more }), w = went(name, r, { done, first: true, what: name, task: ctx.task, before: 0 });
+        return w.out ? w : { out: `${name} is online, as ${was ? from : 'that backup'} was.\n${about(r.x)}\n${WORDS.paidNow(made)}${made.copy_is_now ? `\nWhat it came from is listed as ${flat(made.copy_is_now, 60)} until its time is over, free.` : ''}`, code: w.code };
       } finally { done(); }
     },
 
