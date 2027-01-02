@@ -50,7 +50,7 @@ class Ways {
     try {
       const d = await p.offer();
       if (this.p !== p) return;
-      if (d.no) why = d.no; else this.l.send({ dw: { o: d.sdp, k: this.n } });
+      if (d.no) why = d.no; else this.l.send({ dw: { o: d.sdp, m: d.more, k: this.n } });
       this.k = this.n;
     } catch (e) { why = 'failed'; }
     if (why && this.p === p) { this.drop(why); this.later(why); }
@@ -61,12 +61,12 @@ class Ways {
     if (this.l.home && typeof d.o === 'string') {
       this.drop('anew'); // (its one before, if there was any: they begin anew)
       const p = this.p = this.peer();
-      const a = await p.answer({ sdp: d.o }).catch(() => ({ no: 'failed' }));
+      const a = await p.answer({ sdp: d.o, more: d.m }).catch(() => ({ no: 'failed' }));
       if (this.p !== p && !a.no) return;
       if (a.no && this.p === p) this.drop(a.why || a.no);
-      this.l.send({ dw: a.no ? { no: a.no, k: d.k } : { a: a.sdp, k: d.k } });
-    } else if (!this.l.home && this.p && d.k === this.k && !this.on && (d.a || d.no)) {
-      const p = this.p, r = await p.take(d.no ? { no: String(d.no) } : { sdp: String(d.a) }).catch(() => ({ no: 'failed' }));
+      this.l.send({ dw: a.no ? { no: a.no, k: d.k } : { a: a.sdp, m: a.more, k: d.k } });
+    } else if (!this.l.home && this.p && d.k === this.k && !this.on && (d.a || d.m || d.no)) {
+      const p = this.p, r = await p.take(d.no ? { no: String(d.no) } : { sdp: String(d.a || ''), more: d.m }).catch(() => ({ no: 'failed' }));
       if (r.no && (this.p === p || !this.p)) { this.drop(r.why || r.no); this.later(r.no); }
     } else if (d.rest && this.l.home) this.drop('rest');
     else if (!this.l.home && d.off && !this.on && !this.p) this.soon();

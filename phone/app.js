@@ -29,7 +29,7 @@ const { writer } = require('./saying.js');
 const { folder } = require('./fold.js');
 const liveSite = require('./live.js');
 const { use } = require('../src/ways.js');
-const { Peer } = require('../ui/direct-peer.js');
+const { Direct } = require('../ui/direct-peer.js');
 const { waits } = require('./waits.js');
 const { old } = require('../src/mailbox.js');
 const { kept: lastSeen } = require('./kept.js');
@@ -133,7 +133,7 @@ function joined(r) {
 
 /* ---------- The connection ---------- */
 // Straight to the Mac beside the relay, while there's much to carry (src/ways.js).
-if (window.RTCPeerConnection) use((o) => new Peer(o));
+if (window.RTCPeerConnection) use((o) => new Direct(o));
 const mail = waits({ S, rand, save: (m) => { db('readwrite', (s) => s.put(m)); if (S.page === 'talk') drawTail(); }, over: () => off() });
 // The list and the last conversations, to read while the Mac is off. What's on screen is from there until the Mac sends it: S.stale.
 const seen = lastSeen();
