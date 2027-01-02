@@ -10,7 +10,8 @@ this Mac). While one is empty nothing of this shows: no command, no help, no lin
 | src/cloud.js | what's asked of Payment and Cloud: order numbers, asking again, who pays, uploads |
 | src/cloud-open.js | tickets, and what they open: a server, storage, a database |
 | src/cloud-cmd.js | `pyl cloud`: its help and its words |
-| src/account-main.js | the four put together, with Electron's parts; what the pages ask |
+| src/account-card.js | the card in an agent's conversation while a command waits for the user |
+| src/account-main.js | the five put together, with Electron's parts; what the pages ask |
 
 ## Secrets
 
@@ -24,7 +25,7 @@ this Mac). While one is empty nothing of this shows: no command, no help, no lin
 
 On Identity's page in the user's own browser (it answers at 127.0.0.1, at a port open only meanwhile), or with an address typed in Pylon
 and the code mailed to it. That mail has a link too: its page opens `pylon://signed-in?word=…`, and the Pylon that asked hands the word in
-instead of the code; another one says it isn't for it. A command that needs the account opens the browser page by itself and waits.
+instead of the code; another one says it isn't for it.
 
 For a page: `account-state`, and the event `account` says look again. It gives
 `{ on, browser, signedIn, who: { name, address, way }, step, fault, word, address, say, triesLeft, resendAt, knownBy }`.
@@ -44,6 +45,19 @@ For a page: `account-state`, and the event `account` says look again. It gives
   `account-new`, `account-cancel`, `account-out`, and Identity's own page `account-ways` (the account is closed there too).
 - At `new`, `account-google` or `account-ask` with another address adds the proven address to the account that one opens.
 - `account-out` has `listed: true` when Identity didn't answer: signed out here, but still on the account's list.
+
+## What needs the user
+
+- Signing in, money and a higher limit put a card in the agent's conversation, one for each: it stands at Needs you and the command waits.
+  The card's button opens the page anew, a fresh one each time. When this Mac was touched in the last 5 minutes the page opens at once too.
+- Done in any way (on the page, in Settings, on another Mac), the card goes and the command carries on: an order that lacked money is sent again.
+- The command gone meanwhile (a time limit): the card stays, nothing is ordered behind it, and once it's done the agent hears to run it again.
+- "Not now": code 2. No answer in time: code 6. A command outside a conversation has no card: the page only opens.
+
+## Guests
+
+The account is the user's money and data. In a guest's turn (`turnOf`; also a job handed on for them, and a hook made in such a turn: `whose`)
+every `pyl cloud` is refused, looking too (code 77), and so is what the pages ask about the account (`pyl web pylon`).
 
 ## Asking for things
 
