@@ -12,9 +12,9 @@ goes on with the cloud. A phone with one Pylon is as it always was.
 
 ## How a phone gets the second one
 
-1. The phone asks its Mac `pylons`. The Mac names its Pylons in the cloud that are connected with it: number, name.
-2. For one it doesn't have, the phone asks `pylon-join { id }`. The Mac asks that Pylon, over their own sealed connection, `phone-let { of, name, push }`.
-   `of` is the phone's number on the Mac.
+1. The phone asks its Mac `pylons`. The Mac names its Pylons in the cloud that are connected with it: number, name, and which thing it is at Pylon's cloud (`cloud`).
+2. For one it doesn't have, the phone asks `pylon-join { id }`. The Mac asks that Pylon, over their own sealed connection, `phone-let { of, name, push, are, mac }`.
+   `of` is the phone's number on the Mac, `are` all the phones it has now, `mac` who it is there, over connecting anew.
 3. That Pylon makes a link as a QR code's (src/link.js, `LinkOffer`): 32 random bytes, good once, for two minutes, and whoever uses it is a phone, whatever it
    says it is. The link goes back through the Mac to the phone, sealed both times.
 4. The phone joins with it, directly with that Pylon. Nobody is asked: the user let this phone use the Mac, and the Mac may use all of that Pylon.
@@ -48,6 +48,11 @@ It happens when the phone is connected with the Mac and in front. Nothing is pus
 
 - The Mac tells the cloud Pylon which of its phones there are (`phones-are`), not which one left. It's said at each disconnect, whenever it finds that Pylon again,
   and once an hour. So one that was off or paused, or came back from an old backup, puts it right by itself. A Mac whose list can't be opened says nothing.
+- Each word about its phones is numbered, and each one, also a `phone-let`, says all there are. So the newest is always the whole truth, and an older one that
+  comes after it is no news. That Pylon answers `older` then, and the Mac says it once more.
+- The Mac disconnected from the cloud Pylon and connected with it anew is another entry there, and the cloud Pylon has another number on the Mac. By `mac` (32 random
+  letters of the Mac's own) the phones it brought are its own again, and by `cloud` the phone sees that it has this one already.
+- Removed in the cloud while a phone is disconnected, and brought back: the Mac says its phones as soon as it's connected again.
 - The Mac itself disconnected from the cloud Pylon: its phones stay there, as with a phone that scanned a code. They're in the list. For a lost Mac, Settings,
   Devices of the cloud Pylon names the phones it brought and can disconnect them with it.
 - A phone the cloud Pylon hasn't heard is out yet is named under that Pylon in the Mac's Settings, Devices, until it has. The word also waits in that Pylon's

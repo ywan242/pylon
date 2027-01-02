@@ -153,7 +153,7 @@ class Devices extends EventEmitter {
   // (A second iPhone is “iPhone 2”: they don't say whose they are.)
   called(name) { const has = (x) => this.data.devices.some((d) => d.name === x); let x = name; for (let n = 2; has(x); n++) x = `${name} ${n}`; return x; }
   added(r) {
-    const d = { id: crypto.randomBytes(6).toString('hex'), name: this.called(r.name || 'Another Mac'), kind: r.kind || 'mac', key: r.key, room: r.room, owner: r.owner, relay: r.relay, added: Date.now(), last: 0, ...(r.by && { by: r.by, of: r.of, pushKeys: r.pushKeys }) };
+    const d = { id: crypto.randomBytes(6).toString('hex'), name: this.called(r.name || 'Another Mac'), kind: r.kind || 'mac', key: r.key, room: r.room, owner: r.owner, relay: r.relay, added: Date.now(), last: 0, ...(r.by && { by: r.by, of: r.of, pushKeys: r.pushKeys, ...(r.mac && { mac: r.mac }) }) };
     this.data.devices.push(d); this.save();
     // Its connection lives on after what let it in: added by an agent's command (pyl devices connect), all
     // that's done on it later would count as that agent's, and no page it opens would come to its screen.
@@ -238,7 +238,7 @@ class Devices extends EventEmitter {
   joined(r, said, cloud) {
     const h = { id: crypto.randomBytes(6).toString('hex'), name: r.name || 'Another Mac', key: r.key, room: r.room, relay: r.relay, added: Date.now(), last: 0, ...(cloud && { cloud }) };
     this.data.homes.push(h); this.save(); this.watch();
-    if (cloud) { this.o.changed(); return h; }
+    if (cloud) { this.pylons.came(h); this.o.changed(); return h; }
     setImmediate(() => this.show(h.id, said).catch((e) => console.error('Devices:', e)));
     return h;
   }
@@ -291,10 +291,10 @@ class Devices extends EventEmitter {
     const h = this.data.away.find((x) => x.id === id);
     if (!h) return;
     this.data.away = this.data.away.filter((x) => x !== h); this.data.homes.push(h);
-    this.waitsOf(h); this.save(); this.watch(); this.o.changed();
+    this.waitsOf(h); this.save(); this.watch(); this.pylons.came(h); this.o.changed();
   }
   // It was connected as any Mac, and is this thing at Pylon's cloud.
-  mark(id, cloud) { const h = this.homeOf(id) || this.data.away.find((x) => x.id === id); if (h && h.cloud !== cloud) { h.cloud = cloud; this.save(); this.o.changed(); } }
+  mark(id, cloud) { const h = this.homeOf(id) || this.data.away.find((x) => x.id === id); if (h && h.cloud !== cloud) { h.cloud = cloud; this.save(); if (this.homeOf(id)) this.pylons.came(h); this.o.changed(); } }
   forget(id) {
     const h = this.homeOf(id);
     if (!h) {

@@ -1289,14 +1289,17 @@ async function shrink(f) {
 let adds = ''; // the question whose card files are picked for; '': the message box
 const FILES = 20; // in one message: what the Mac takes
 async function attach(list, own) {
-  const id = own ? ownKey(own) : S.talk.id, room = FILES - (S.files[id] || []).length;
+  // (py: whose they are. Another Pylon may be on screen by the time one is read.)
+  const py = S.py, id = own ? ownKey(own) : S.talk.id, room = FILES - (S.files[id] || []).length;
   if (list.length > room) { drop(`Up to ${FILES} files in one message.`); list = list.slice(0, Math.max(0, room)); }
   for (const f0 of list) {
     const f = await shrink(f0);
+    if (S.py !== py) return;
     if (f.size > 50 * 1024 * 1024) { drop(`${f.name} is over 50 MB.`); continue; }
     // (More may have been picked while this one got smaller.)
     if ((S.files[id] || []).length >= FILES) { drop(`Up to ${FILES} files in one message.`); break; }
     const data = await f.arrayBuffer();
+    if (S.py !== py) return;
     if ((S.files[id] || []).length >= FILES) { drop(`Up to ${FILES} files in one message.`); break; }
     (S.files[id] = S.files[id] || []).push({ name: f.name || 'Photo.jpg', type: f.type, data, url: /^image\//.test(f.type) ? URL.createObjectURL(f) : '' });
   }

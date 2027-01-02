@@ -24,12 +24,12 @@ async function until(f, what, ms = 8000) { for (const end = Date.now() + ms; ;) 
 const port = () => new Promise((yes) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port: p } = s.address(); s.close(() => yes(p)); }); });
 const safe = { isEncryptionAvailable: () => true, encryptString: (s) => Buffer.from(s), decryptString: (b) => b.toString() };
 
-let relay = '';
+const relays = {}; // each group’s own: one relay lets one address keep only 64 connections open
 function pylon(name, cloud, where = '') {
   const file = path.join(dir, `${where}${name}.json`), sent = [];
-  const D = new Devices({ file, safe, cloud, settings: { get: () => false }, relay: () => relay, win: () => null, changed: () => { if (D.pylons) D.pylons.tell(); }, say: (t) => sent.push(t), shut: () => false, leave: async () => {}, outside: (f) => f(), waitsDir: dir,
+  const D = new Devices({ file, safe, cloud, settings: { get: () => false }, relay: () => relays[where], win: () => null, changed: () => { if (D.pylons) D.pylons.tell(); }, say: (t) => sent.push(t), shut: () => false, leave: async () => {}, outside: (f) => f(), waitsDir: dir,
     home: { far: any(), gone() {}, outside: (f) => f() }, there: { files: { put: () => '' } },
-    phone: { name: () => name, rows: () => [], spaces: () => [], projects: () => [], pins: () => [], pastNew: () => '', task: () => null, steps: () => [], limits: () => [], looked() {}, seen() {}, talk: () => ({}), voice: () => null, off: () => null, far: () => any() } });
+    phone: { name: () => name, rows: () => [], spaces: () => [], projects: () => [], pins: () => [], pastNew: () => '', task: () => null, steps: () => [], limits: () => [], ai: { needs: () => [] }, looked() {}, seen() {}, talk: () => ({}), voice: () => null, off: () => null, far: () => any() } });
   // (phones' own options are laid over devices.js's: these mustn't take the place of its.)
   D.start();
   return Object.assign(D, { title: name, quit() { D.over = true; clearTimeout(D.pylons.timer); D.phones.quit(); for (const s of D.home.seats.values()) s.link.end(); for (const w of D.waits.values()) w.end(); } });
@@ -42,14 +42,15 @@ function on(r) {
   l.start(); o.link = l; o.call = (fn, a) => l.call(fn, a || {}); o.up = () => until(() => l.isOpen, 'The connection'); return o;
 }
 // A phone scans a Pylon's QR code; a Mac connects with the cloud's link.
-async function scan(D) { const L = await LinkOffer.make(relay); new LinkOffer({ link: L, name: D.title, done: (d) => D.added(Object.assign({}, d, { kind: 'phone' })) }).start(); const p = await connect(L); await p.up(); return p; }
-async function mac(M, C) { const L = await LinkOffer.make(relay); new LinkOffer({ link: L, name: C.title, done: (d) => C.added(d) }).start(); return M.cloudJoin({ ...L, name: C.title }, 'r_1', C.title); }
+async function scan(D) { const L = await LinkOffer.make(D.o.relay()); new LinkOffer({ link: L, name: D.title, done: (d) => D.added(Object.assign({}, d, { kind: 'phone' })) }).start(); const p = await connect(L); await p.up(); return p; }
+async function mac(M, C) { const L = await LinkOffer.make(C.o.relay()); new LinkOffer({ link: L, name: C.title, done: (d) => C.added(d) }).start(); return M.cloudJoin({ ...L, name: C.title }, 'r_1', C.title); }
+const phonesOf = (D) => D.data.devices.filter((d) => d.kind === 'phone').map((d) => d.name);
 
 // Each group has a Mac, a cloud Pylon and a phone of its own, and they go side by side.
 const groups = [{
   async 'a phone gets the cloud Pylon from the Mac, once, and keeps it without the Mac'(w) {
     const { M, C, p } = w, { list } = await p.call('pylons');
-    assert.deepStrictEqual(list, [{ id: w.id, name: 'Cloud' }]);
+    assert.deepStrictEqual(list, [{ id: w.id, name: 'Cloud', cloud: 'r_1' }]);
     const r = await p.call('pylon-join', { id: w.id }); assert(r.link, JSON.stringify(r));
     const c = w.c = await connect(r.link); await c.up();
     const look = await c.call('look'); assert.strictEqual(look.offs, true); assert.strictEqual(look.key, M.data.push.pub, 'one key for the phone’s notifications');
@@ -143,24 +144,55 @@ const groups = [{
     assert.deepStrictEqual(await p.call('pylon-join', { id }), { fault: 'old' });
     assert(!w.M.homeOf(id).phones); p.link.end(); O.quit();
   },
+}, {
+  async 'a new phone joins while an old one is disconnected: the old one is out, whichever word gets there first'(w) {
+    const c = await connect((await w.p.call('pylon-join', { id: w.id })).link); await c.up();
+    const fresh = await scan(w.M), id = w.M.data.devices.find((d) => d.room === w.p.room).id, ask = w.M.ask.bind(w.M);
+    w.M.ask = async (h, fn, ...r) => { if (fn === 'phones-are') await sleep(500); return ask(h, fn, ...r); };
+    w.M.disconnect(id); const r = await fresh.call('pylon-join', { id: w.id }); assert(r.link, JSON.stringify(r));
+    await until(() => !(w.M.data.homes[0].phonesOut || []).length, 'The cloud’s yes');
+    assert.deepStrictEqual(phonesOf(w.C), []); await until(() => c.bye || c.gone, 'The old one’s bye');
+    c.link.end(); fresh.link.end();
+  },
+}, {
+  async 'the Mac disconnected from the cloud and connected anew: the same phone, once, and out when it’s disconnected'(w) {
+    const c = await connect((await w.p.call('pylon-join', { id: w.id })).link); await c.up();
+    w.M.forget(w.id);
+    const id = await mac(w.M, w.C), { list } = await w.p.call('pylons');
+    assert.deepStrictEqual(list, [{ id, name: 'Cloud', cloud: 'r_1' }]); assert.notStrictEqual(id, w.id);
+    await until(() => w.C.data.devices.some((d) => d.kind === 'phone' && d.by === w.C.data.devices.filter((x) => x.kind === 'mac').pop().id), 'It’s the Mac’s again');
+    assert.deepStrictEqual(await w.p.call('pylon-join', { id, room: c.room }), { known: true });
+    w.M.disconnect(w.M.data.devices[0].id); await until(() => !phonesOf(w.C).length, 'It’s out'); await until(() => c.bye || c.gone, 'Its bye');
+    c.link.end(); w.p.link.end();
+  },
+  async 'a phone that forgot it had one joins it anew: the old one makes room'(w) {
+    const p = w.p = await scan(w.M), id = w.M.data.homes[0].id, c = await connect((await p.call('pylon-join', { id })).link); await c.up();
+    const c2 = await connect((await p.call('pylon-join', { id, room: '' })).link); await c2.up();
+    await until(() => phonesOf(w.C).length === 1, 'One phone'); c.link.end(); c2.link.end(); p.link.end();
+  },
+}, {
+  async 'the cloud removed, the phone disconnected, the cloud brought back: it’s out'(w) {
+    const c = await connect((await w.p.call('pylon-join', { id: w.id })).link); await c.up();
+    await w.M.aside(w.id); w.M.disconnect(w.M.data.devices[0].id); await sleep(300); assert.strictEqual(phonesOf(w.C).length, 1);
+    w.M.back(w.id); await until(() => !phonesOf(w.C).length, 'It’s out'); c.link.end(); w.p.link.end();
+  },
 }];
 
 (async () => {
-  const at = await port(), stun = await port();
-  relay = `http://127.0.0.1:${at}`;
-  const server = spawn(process.execPath, [path.join(__dirname, '..', 'relay', 'server.js')], { env: { ...process.env, PORT: at, STUN_PORT: stun, RELAY_DIR: path.join(dir, 'relay') }, stdio: 'ignore' });
   let bad = 0;
-  try {
-    await until(() => fetch(`${relay}/phone/`).then(() => true, () => false), 'The relay');
-    await Promise.all(groups.map(async (tests, i) => {
-      const w = { at: `${i}-` };
-      let name = 'The start';
-      try {
-        w.M = pylon('Mac', false, w.at); w.C = pylon('Cloud', true, w.at); w.id = await mac(w.M, w.C); w.p = await scan(w.M);
-        for (const [n, f] of Object.entries(tests)) { const t = Date.now(); name = n; await f(w); if (process.argv[2]) console.log(`ok  ${n} (${Date.now() - t} ms)`); }
-      } catch (e) { bad++; console.error(`NO  ${name}\n${e.stack}`); }
-    }));
-  } catch (e) { bad++; console.error(e.stack); }
-  server.kill(); fs.rmSync(dir, { recursive: true, force: true });
+  // (All the ports at once: one that was given back may be given to the next who asks.)
+  const ports = await Promise.all(groups.flatMap(() => [port(), port()]));
+  await Promise.all(groups.map(async (tests, i) => {
+    const w = { at: `${i}-` }, at = ports[2 * i], stun = ports[2 * i + 1], relay = relays[w.at] = `http://127.0.0.1:${at}`;
+    const server = spawn(process.execPath, [path.join(__dirname, '..', 'relay', 'server.js')], { env: { ...process.env, PORT: at, STUN_PORT: stun, RELAY_DIR: path.join(dir, `relay${i}`) }, stdio: 'ignore' });
+    let name = 'The start';
+    try {
+      await until(() => fetch(`${relay}/phone/`).then(() => true, () => false), 'The relay');
+      w.M = pylon('Mac', false, w.at); w.C = pylon('Cloud', true, w.at); w.id = await mac(w.M, w.C); w.p = await scan(w.M);
+      for (const [n, f] of Object.entries(tests)) { const t = Date.now(); name = n; await f(w); if (process.argv[2]) console.log(`ok  ${n} (${Date.now() - t} ms)`); }
+    } catch (e) { bad++; console.error(`NO  ${name}\n${e.stack}`); }
+    server.kill();
+  }));
+  fs.rmSync(dir, { recursive: true, force: true });
   process.exit(bad ? 1 : 0);
 })();

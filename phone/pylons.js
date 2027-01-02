@@ -55,33 +55,35 @@ function pylons({ keep, kept, rand, name, changed, sub }) {
   })().catch(() => {}).finally(() => { telling = null; }); return telling; };
 
   // The Mac on screen says which others there are: one this phone hasn't got yet is asked for, and one the user removed goes.
-  let asked = 0, joining = null;
+  // (at: its number at the Mac now. Connected with anew there it has another, and stays what it was here: cloud says it's the same one.)
+  let asked = 0, joining = null, again = null;
+  const atMac = (p) => p.dev.at || p.id, of = (id, cloud) => others().find((p) => atMac(p) === id) || (cloud && others().find((p) => p.dev.cloud === cloud)) || null;
   async function came(call, { list, gone }) {
     let any = false;
-    for (const id of gone || []) if (all.has(id)) { await drop(id); any = true; }
-    for (const { id, name: n } of list || []) { const p = all.get(id); if (p && p.dev.name !== n) { p.dev.name = n; any = true; } }
+    for (const { id, name: n, cloud } of list || []) { const p = of(id, cloud); if (p && (p.dev.name !== n || atMac(p) !== id || (cloud && p.dev.cloud !== cloud))) { Object.assign(p.dev, { name: n, at: id, cloud: cloud || '' }); any = true; } }
+    for (const id of gone || []) { const p = of(id); if (p) { await drop(p.id); any = true; } }
     if (any) { saveMore(); changed(); }
     const mac = all.get('');
-    for (const { id, name: n } of list || []) {
-      const p = all.get(id);
+    for (const { id, name: n, cloud } of list || []) {
+      const p = of(id);
       // (Its key for notifications is the Mac's: with another it's asked to take that one again.)
       if (!mac || P.off.includes(id) || (p && !p.dev.lost && (!p.dev.vapid || p.dev.vapid === mac.dev.vapid))) continue;
       const r = await call('pylon-join', { id, room: p ? p.dev.room : '' });
-      if (r.fault === 'off') { P.off.push(id); if (p) await drop(id); saveMore(); changed(); continue; }
+      if (r.fault === 'off') { P.off.push(id); if (p) await drop(p.id); saveMore(); changed(); continue; }
       if (r.known && p) { p.dev.vapid = mac.dev.vapid; p.dev.lost = false; saveMore(); continue; }
       if (!r.link || r.link.relay.replace(/\/+$/, '') !== location.origin) continue;
       const x = await joinLink(r.link, { name, kind: 'phone' });
       if (all.get('') !== mac) return; // (disconnected meanwhile)
-      const dev = { id, key: x.key, room: x.room, relay: x.relay, name: n, last: Date.now(), offs: true, vapid: mac.dev.vapid };
+      const dev = { id: p ? p.id : id, at: id, cloud: cloud || '', key: x.key, room: x.room, relay: x.relay, name: n, last: Date.now(), offs: true, vapid: mac.dev.vapid };
       if (p) Object.assign(p.dev, dev, { lost: false, sub: '' }); else add(dev);
       saveMore(); changed(); tellOthers();
     }
   }
   const look = (call, said) => {
-    if (joining) return joining;
+    if (joining) { again = said ? [call, said] : again; return joining; } // (what's said meanwhile comes after)
     if (!said && Date.now() - asked < AGAIN) return null;
     asked = Date.now();
-    joining = (async () => { const l = said || await call('pylons', {}); await came(call, l); })().catch(() => { /* asked again later */ }).finally(() => { joining = null; });
+    joining = (async () => { const l = said || await call('pylons', {}); await came(call, l); })().catch(() => { /* asked again later */ }).finally(() => { joining = null; const a = again; again = null; if (a) look(...a); });
     return joining;
   };
 
@@ -123,7 +125,7 @@ function pylons({ keep, kept, rand, name, changed, sub }) {
     },
     // The one that was scanned, or whose code was typed. It takes the place of an earlier one; those in the cloud stay, and that Mac takes them over.
     async scanned(dev) { const old = all.get(''); if (old) await drop(''); for (const p of others()) p.dev.lost = true; P.off = []; P.shown = ''; keep(MAC, dev); saveMore(); asked = 0; const p = add(dev); p.in = true; return p; },
-    list: () => [...all.values()].map((p) => ({ id: p.id, name: p.dev.name, on: p.id === P.shown })),
+    list: () => [...all.values()].map((p) => ({ id: p.id, at: p.id ? atMac(p) : '', name: p.dev.name, on: p.id === P.shown })),
     count: () => all.size, save, load, away, drop, look, tellOthers, visit, draftsAt,
     // → that one, for the page to show
     show(id) { const p = all.get(id); if (p) { P.shown = id; saveMore(); if (p.w) { p.w.end(); p.w = null; } } return p || null; },
