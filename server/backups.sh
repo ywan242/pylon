@@ -2,8 +2,9 @@
 # Where this Pylon's backups are, and who can open them (docs/SERVER-BACKUP.md). As root. Neither makes them again.
 #   backups.sh                       where they are, and whose keys open them
 #   backups.sh list                  the backups
-#   backups.sh place <where> [--region <r>] [--no-clear] [< its key]
+#   backups.sh place <where> [--region <r>] [--no-clear] [--other] [< its key]
 #                                    from now on there, with all there are; the old place stays as it is.
+#                                    --other: with those that are there already, of another machine, to put one back from
 #                                    <where>: a folder, or s3:https://<host>/<bucket>/<folder>. Its key: two lines, name and secret.
 #   backups.sh before <time> <folder>   as they were then, out of storage that keeps versions
 #   backups.sh key add <who>         one more key that opens them, printed once. --given: not a new one but the one on its input
@@ -20,6 +21,7 @@ open() {
   unseal backup-key "$run/backup-key" || die "This machine has no key to its backups ($KEYS/backup-key)."
   [ -e "$CLOUD" ] || [ ! -e "$KEYS/storage-key" ] || unseal storage-key "$run/storage-key" || die 'The storage’s key can’t be read.'
   storage "$run/storage-key" || die 'The storage’s key couldn’t be had.'
+  [ "${1:-}" = unseen ] || answers >/dev/null 2>"$run/errors" || die "$WHERE: $(words "$run/errors")"
 }
 r() { restic -r "$WHERE" "$@" 2>"$run/errors" || die "$WHERE: $(words "$run/errors")"; }
 
@@ -35,8 +37,8 @@ remote() {
 }
 
 place() {
-  local to=${1:?where?} region='' clear='' id='' from old=$WHERE; shift
-  while [ $# -gt 0 ]; do case $1 in --region) region=${2:?}; shift 2 ;; --no-clear) clear=no; shift ;; *) die "What’s $1?" ;; esac; done
+  local to=${1:?where?} region='' clear='' other='' id='' reached='' from old=$WHERE; shift
+  while [ $# -gt 0 ]; do case $1 in --region) region=${2:?}; shift 2 ;; --no-clear) clear=no; shift ;; --other) other=1; shift ;; *) die "What’s $1?" ;; esac; done
   [ ! -e "$CLOUD" ] || die 'This machine is rented: its backups are where Pylon’s cloud says.'
   to=${to%/}
   a_place "$to" || die 'A place is a folder (/…) or s3:https://<host>/<bucket>/<folder>.'
@@ -44,8 +46,12 @@ place() {
   # (The same place again: a new key for its storage, or another way of clearing.)
   [ "$to" = "$old" ] || case $to/ in "$old"/*) die 'Not inside the place they’re in now.' ;; esac
   alone 60 || die 'A backup is being made now. Try again when it’s done.'
-  open
-  if [ -e "$STATE/made" ]; then id=$(r cat config | jq -r .id); r unlock -q; fi
+  open unseen
+  # (The old place may be out of reach: its key was taken away, or someone deleted it all. Then only a place that has them already will do.)
+  if [ -z "$other" ] && [ -e "$STATE/made" ]; then
+    id=$(cat "$STATE/made")
+    if answers > "$run/here" 2>"$run/old-errors" && [ "$(jq -r .id "$run/here")" = "$id" ]; then reached=1; r unlock -q; fi
+  fi
   from=$(remote FROM "$old")
   # From here on, the new place's.
   unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_DEFAULT_REGION
@@ -55,15 +61,19 @@ place() {
   WHERE=$to PYLON_BACKUP_REGION=$region; storage "$run/new-key" || die 'It needs the storage’s key.'
   local there='' target; target=$(remote TO "$to")
   for f in FROM TO; do [ ! -f "$run/env-$f" ] || . "$run/env-$f"; done
-  if restic -r "$to" cat config > "$run/there" 2>"$run/errors"; then there=$(jq -r .id "$run/there")
-  # (Not opened: is it empty, or another's, or out of reach?)
-  else
-    [[ $to == s3:* ]] || { mkdir -p "$to"; chmod 700 "$to"; }
-    rclone lsf "$target" > "$run/names" 2>"$run/errors" || grep -q 'directory not found' "$run/errors" || die "$to can’t be read: $(words "$run/errors")"
-    if grep -qx config "$run/names"; then there=other; fi
+  # Is it empty, another's, or out of reach?
+  [[ $to == s3:* ]] || { mkdir -p "$to"; chmod 700 "$to"; }
+  rclone lsf "$target" --retries 1 --low-level-retries 3 --contimeout 15s --timeout 30s > "$run/names" 2>"$run/errors" || grep -q 'directory not found' "$run/errors" || die "$to can’t be read: $(words "$run/errors")"
+  if grep -qx config "$run/names"; then
+    there=other; if restic -r "$to" cat config --no-lock > "$run/there" 2>"$run/errors"; then there=$(jq -r .id "$run/there"); fi
   fi
-  if [ -n "$id" ] && [ "$to" != "$old" ]; then
-    [ -z "$there" ] || [ "$there" = "$id" ] || die "There are other backups at $to."
+  [ -z "$other" ] || [ -n "$there" ] || die "There are none at $to."
+  [ -z "$id" ] || [ -z "$there" ] || [ "$there" = "$id" ] || die "There are other backups at $to. To put one of those back here: the same with --other, then restore.sh"
+  if [ -n "$id" ] && [ "$there" != "$id" ]; then
+    [ "$to" != "$old" ] || die "This machine’s backups aren’t at $to."
+    [ -n "$reached" ] || die "Those at $old can’t be copied: $(words "$run/old-errors")"
+  fi
+  if [ -n "$reached" ] && [ "$to" != "$old" ]; then
     # config last: without it the place isn't one, so a copy that broke off is never taken for whole. Again goes on where it was.
     rclone copy "$from" "$target" --exclude '/config' --exclude '/locks/**' 2>"$run/errors" && rclone copy "$from" "$target" --include '/config' 2>"$run/errors" || die "Not all could be copied, so they stay where they are: $(words "$run/errors")"
     restic -r "$to" check >/dev/null 2>"$run/errors" || die "The copy isn’t whole, so they stay where they are: $(words "$run/errors")"
@@ -71,8 +81,10 @@ place() {
   fi
   if [[ $to == s3:* ]]; then seal storage-key "$run/new-key" || die 'This machine can’t keep the storage’s key.'; fi
   printf 'PYLON_BACKUPS=%s\nPYLON_BACKUP_REGION=%s\nPYLON_BACKUP_CLEAR=%s\n' "$to" "$region" "$clear" > "$CONF.new"; sync "$CONF.new"; mv "$CONF.new" "$CONF"
-  if [ "$to" = "$old" ]; then echo "The backups at $to open with that key."
+  if [ -n "$other" ]; then rm -f "$STATE/made"; echo "There are backups at $to. To put one back: restore.sh"
+  elif [ "$to" = "$old" ]; then echo "The backups at $to open with that key."
   elif [ -n "$there" ] && [ -z "$id" ]; then echo "There are backups at $to. To put one back: restore.sh"
+  elif [ -n "$id" ] && [ -z "$reached" ]; then echo "The backups are at $to now: those that were there. Nothing came from $old, which can’t be read."
   elif [ -n "$id" ]; then echo "The backups are at $to now, the older ones too. Those at $old are still there: delete them yourself, once a night has gone well."
   else echo "Backups go to $to from now on."; fi
 }
@@ -88,7 +100,7 @@ before() {
   mkdir -p "$to"
   rclone copy --s3-version-at "$at" "$from" "$to" --exclude '/locks/**' 2>"$run/errors" || die "Not all could be copied: $(words "$run/errors")"
   [ -s "$to/config" ] || die "There were no backups at $WHERE then."
-  echo "In $to, as they were at $at. To put one of them back: backups.sh place $to on a new machine, then restore.sh"
+  echo "In $to, as they were at $at. To go on with them: backups.sh place $to. To put one back: then restore.sh"
 }
 
 key() {
@@ -118,7 +130,7 @@ key() {
 keys() {
   [ ! -e "$WAITS" ] || exit 0
   alone 7200 || die 'Another is at work on the backups.' # (a backup takes them up itself)
-  open; local why; why=$(opened "$run/errors") || die "$why"
+  open unseen; local why; why=$(opened "$run/errors") || die "$why"
   take_keys "$run"
 }
 
@@ -129,5 +141,5 @@ case ${1:-} in
   before) shift; before "$@" ;;
   key) shift; key "$@" ;;
   keys) keys ;;
-  *) sed -n '2,13p' "$0"; exit 2 ;;
+  *) sed -n '2,14p' "$0"; exit 2 ;;
 esac
