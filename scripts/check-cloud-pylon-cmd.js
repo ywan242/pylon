@@ -33,7 +33,7 @@ function world({ state = 'running', then = () => {}, card = 'done', x = {} } = {
   };
   const account = { in: () => ({ iss: 'i', sub: 'ada' }), where: () => ({ cloud: 'https://cloud.test' }), key: () => ({ jkt: 'me' }), state: () => ({}) };
   // (As cloud-asks.js's: done once what the click does is done.)
-  const asks = { signedIn: async () => {}, can: (ctx) => !!ctx.task, async stands(ctx, c) { w.cards.push(c.view()); if (card !== 'done') return card; await c.open(); return c.ready() ? 'done' : 'later'; } };
+  const asks = { signedIn: async () => {}, can: (ctx) => !!ctx.task, async stands(ctx, c) { w.cards.push(c.view()); if (w.card) return w.card(c); if (card !== 'done') return card; await c.open(); return c.ready() ? 'done' : 'later'; } };
   const waited = w.waited = new Waited(), pylons = { connectedTo: () => !!w.here, is: (n) => n === 'home', waited };
   w.events_ = new Events({ account, cloud, asks: {}, file: path.join(dir, `${++files}.json`), tell: (task, m) => w.news.push(m.text), look() {}, rest: 5, heard: (e) => waited.takes(e) });
   const run = commands({ account, cloud, asks, pylons, opener: { forget() {} }, open: async () => {}, reach: (p) => p, polls: 5, ordered: () => {} });
@@ -81,6 +81,9 @@ const TESTS = {
       w = world({ then: (v) => { v.thing.state = 'copy'; } }); r = await w.pyl(`remove home --copy ${copy}`); assert.strictEqual(r.code, 0, r.out); assert.deepStrictEqual([w.calls[0].keep_copy, w.cards.length], [keep, 1]);
       if (!keep) assert.match(r.out, /Nothing of it is kept/);
     }
+    // Another has its name by the time it's clicked: nothing goes. Done from the card of an earlier command: said as it is.
+    let g = world(); g.card = async (c) => { g.thing.id = 'r2'; await assert.rejects(c.open(), (e) => e.word === 'not_found'); return c.gone() ? 'gone' : 'done'; }; let q = await g.pyl('remove home --copy none'); assert.notStrictEqual(q.code, 0); assert.strictEqual(g.calls.length, 0);
+    g = world(); g.card = async () => { g.thing.state = 'copy'; g.thing.fee_until = '2027-02-02'; return 'done'; }; q = await g.pyl('remove home --copy last'); assert.strictEqual(q.code, 0); assert.match(q.out, /is removed.*2027-02-02/);
     let w = world(), r = await w.pyl('remove home --copy some'); assert.strictEqual(r.code, 64); assert.strictEqual(w.calls.length, 0);
     w = world({ x: { kind: 'server' } }); r = await w.pyl('remove home --copy none'); assert.notStrictEqual(r.code, 0); assert.strictEqual(w.calls.length + w.cards.length, 0);
   },

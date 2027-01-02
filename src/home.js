@@ -16,6 +16,7 @@ const fs = require('fs');
 const os = require('os');
 const crypto = require('crypto');
 const { Link, pack, unpack } = require('./link');
+const { Tells } = require('./needs-there');
 const SCR = require('./screens');
 const { Sites } = require('./site-far');
 
@@ -65,6 +66,7 @@ class Home extends EventEmitter {
     this.o = o;
     this.boot = crypto.randomBytes(8).toString('hex'); // views' numbers are this start's
     this.seats = new Map(); // device id → its seat
+    this.n = null; // how many things wait for the user here (needs); null: not known yet
     this.whose = new Map(); // webContents id → the seat whose screen it's in
     this.nav = new Map(); // webContents id → { n: loads so far, url }
     this.saves = new Map(); // a folder here → where on the other Mac its files go
@@ -77,6 +79,8 @@ class Home extends EventEmitter {
     setInterval(() => { const s = this.using().map((x) => x.id).join(); if (s !== this.was) { this.was = s; this.emit('change', null); } }, 15000);
   }
   using() { return [...this.seats.values()].filter((s) => s.inUse()); }
+  // How many things wait for the user here (Needs you), for the devices this Pylon isn't shown on; one that shows it hears 'badge'.
+  needs(n) { this.n = n; for (const s of this.seats.values()) s.tells.now(n); }
   seated() { return [...this.seats.values()].filter((s) => s.on); }
 
   /* ---------- Which views ---------- */
@@ -138,6 +142,7 @@ class Home extends EventEmitter {
     // Its place on the relay went (the relay lost it): made again, so the device finds it.
     l.room.on('gone', () => l.room.make(d.owner).catch(() => {}));
     seat.box = this.o.writes(d, l);
+    seat.tells = new Tells(d.key, l.room); seat.tells.n = this.n; // how many things wait for the user here, also with no window of it open there
     l.start();
     return l;
   }

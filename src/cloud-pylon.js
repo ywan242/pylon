@@ -8,18 +8,21 @@ const crypto = require('crypto');
 const { Refused } = require('./account');
 const SEAL = require('./cloud-seal');
 const { Waited } = require('./cloud-pylon-cmd');
+const { Entries } = require('./cloud-entry');
 
 const COMING = ['creating', 'starting'], GONE = ['gone', 'failed'];
 const RETRY = 30000, LOST = 10 * 60000; // LOST: a new link was asked for; until this is over the old one may still be shown
 const NEWS = ['ready', 'needs_key', 'machine', 'remove_failed', 'start_failed'];
+const TRIES = 10 * 60000; // a key was just given: Cloud may not say so yet
 const KEPT = 7 * 86400000; // an order nothing was heard of (cloud.js keeps its number as long)
 
 class Pylons {
   // o: { account, cloud, asks: cloud-asks.js's, kept, keys: cloud-keys.js's, tell(), toast(text), listen(): Cloud's events are wanted now,
   //   open(r): a page of Payment's in the browser, retry: ms (tests),
-  //   devices: { read(text) → a link or null, join(link, id) → the connection, throws with code, has(home), by(id): made for that thing, show(home) } }
+  //   devices: { read(text) → a link or null, join(link, id, name) → the connection, throws with code, has(home), by(id): made for that thing, show(home),
+  //     aside(home): out of the list, hidden(home), back(home), drop(home): for good, mark(home, id): it's that thing } }
   constructor(o) {
-    this.o = o; this.seen = new Map(); this.said = new Map(); this.going = new Map(); this.joins = new Set(); this.waited = new Waited();
+    this.o = o; this.seen = new Map(); this.said = new Map(); this.going = new Map(); this.joins = new Set(); this.waited = new Waited(); this.entries = new Entries(this);
     this.down = ''; this.at = 0; this.timer = null; this.looking = null; this.again = false; this.me = '';
   }
   who() { const i = this.o.account.in(); return i && this.o.account.where().cloud ? crypto.createHash('sha256').update(JSON.stringify([i.iss, i.sub])).digest('base64url') : ''; }
@@ -83,6 +86,7 @@ class Pylons {
       for (const id of this.seen.keys()) if (!l.some((r) => r.id === id)) this.seen.delete(id);
       for (const r of l) await this.one(r.name, k);
       for (const m of this.mine()) if (m.id ? !m.gone && !l.some((r) => r.id === m.id) && !this.going.has(m.name) : Date.now() - m.at > KEPT) this.over(m);
+      this.entries.look(l);
       this.down = '';
     } catch (e) { if (this.who() === k) this.down = e.message; }
     this.at = Date.now();
@@ -101,6 +105,7 @@ class Pylons {
   // An event of Cloud's (cloud-events.js). → true: an agent's command answers it
   heard(e) {
     if (e.what !== 'missed' && !NEWS.includes(e.what) && !this.seen.has(e.id) && !this.of(e.id)) return;
+    if (e.what === 'machine' && e.do === 'key' && e.result && e.result !== 'done') { const m = this.of(e.id); if (m) { delete m.gave; delete m.tried; this.save(); } } // (that key didn't open it: nothing is known from it)
     if (e.what === 'machine' && e.result) this.said.set(e.id, { do: e.do, result: e.result, why: e.why || '', at: Date.now() });
     if (['remove_failed', 'start_failed'].includes(e.what)) this.said.set(e.id, { do: e.what === 'remove_failed' ? 'remove' : 'start', result: 'failed', why: e.why || '', at: Date.now() });
     this.look();
@@ -119,7 +124,12 @@ class Pylons {
       if (m) { m.id = r.id; this.save(); }
     }
     if (GONE.includes(r.state)) { if (m) this.over(m); return; }
-    if (m && this.home(m)) { this.connected(m, this.home(m)); return; }
+    if (m && m.tried && this.opened(r)) this.settle(m);
+    if (m && this.home(m)) {
+      this.connected(m, this.home(m));
+      if (r.state === 'running' && ((r.machine || {}).backup || {}).only_you_can_open === false) this.o.keys.again(this.home(m));
+      return;
+    }
     if (!r.link) return;
     // Its half is lost (the file couldn't be opened, or is of before): a new one. Cloud shows a link only to the Pylon that ordered.
     if (!m && (!coming || this.o.kept.shut)) return;
@@ -128,8 +138,19 @@ class Pylons {
     if (m.priv && (!to || to === SEAL.thumb(m.pub))) this.connect(m, r.link).catch((e) => console.error('A Pylon in the cloud:', e.message));
     else this.relink(m).catch((e) => console.error('A new link to a Pylon in the cloud:', e.message));
   }
-  // Gone at Cloud. (Its keys stay: a backup may be kept.)
-  over(m) { if (!m.id) { this.drop(m); return; } m.gone = Date.now(); delete m.priv; delete m.pub; this.save(); }
+  // It has its contents: no key is waited for, or not any more.
+  opened(r) { return !!r && !r.needs_key && r.setup !== 'restoring' && r.state !== 'removing'; }
+  // The key this Mac gave opened it. So it's that Pylon, and knows this Mac; its machine is another one, without this Mac's key yet.
+  settle(m) {
+    const k = this.o.keys.all.find((x) => x.id === m.tried);
+    delete m.tried; delete m.gave;
+    if (k && (this.o.devices.has(k.home) || this.o.devices.hidden(k.home))) { m.home = k.home; this.o.keys.tie(k.home, m.id); if (this.o.devices.has(k.home)) this.o.keys.again(k.home, true); }
+    this.save();
+  }
+  // A key was given, and how it went isn't known yet.
+  trying(r) { const m = this.of(r.id) || {}; return !!r.needs_key && (r.setup === 'restoring' || (!!m.gave && m.gave === (r.key_for || {}).server && Date.now() - (m.gaveAt || 0) < TRIES)); }
+  // Gone at Cloud. (Its keys stay as long as a backup may be kept: cloud-entry.js.)
+  over(m) { if (!m.id) { this.drop(m); return; } if (m.gone) return; m.gone = Date.now(); delete m.priv; delete m.pub; this.save(); }
 
   /* ---------- Connecting ---------- */
   // With no question: the user ordered it.
@@ -142,7 +163,7 @@ class Pylons {
       try { got = JSON.parse(SEAL.open(link.sealed, m.priv)) || {}; L = this.o.devices.read(String(got.link || '')); } catch (e) { /* changed on its way */ }
       if (!L) { if (Date.now() - (m.relinked || 0) >= LOST) m.fault = 'bad_link'; await this.relink(m); return; } // (after a new link was asked for, the old one may show a while)
       m.fault = '';
-      try { this.connected(m, await this.o.devices.join(L, m.id)); this.o.toast(`${m.name} is ready.`); } catch (e) {
+      try { this.connected(m, await this.o.devices.join(L, m.id, m.name)); this.o.toast(`${m.name} is ready.`); } catch (e) {
         if (!e.code) throw e;
         m.fault = e.code; if (e.code === 'used') m.used = mark; // (not answering yet, no internet here, or its day is over and a new one comes: again)
         this.save();
@@ -164,7 +185,7 @@ class Pylons {
     try { await this.tells(m.name, { do: 'link', to: m.pub }); } catch (e) {
       if (e.word === 'has_device') m.fault = 'has_device'; else m.relinked = 0;
       this.save();
-      if (now) throw e;
+      if (now) throw e.word !== 'has_device' ? e : new Refused('has_device', `A device was connected with ${m.name} already, so it lets no other in this way. Connect this Mac from that device. If there is none, remove ${m.name} and order it again.`);
       if (e.word !== 'has_device') this.soon();
     }
   }
@@ -177,17 +198,19 @@ class Pylons {
     if (!r.needs_key) throw new Refused('not_ready', `${name} doesn’t wait for a key.`);
     return r;
   }
-  // The key of this device that opens its backup. id: the one that was picked, where it can't be told.
-  keyOf(r, id) {
-    const m = this.of(r.id) || {}, l = this.o.keys.fits([r.id, m.was]), k = id ? l.find((x) => x.id === id) : l.length === 1 ? l[0] : null;
+  // The key of this device that opens its backup. id: the one that was picked, where it can't be told. guess: the only one there is will do, though it may be another's.
+  keyOf(r, id, guess) {
+    const ids = [r.id, (this.of(r.id) || {}).was], sure = this.o.keys.sure(ids), l = this.o.keys.fits(ids), k = id ? this.o.keys.all.find((x) => x.id === id) : sure.length === 1 || (guess && l.length === 1) ? l[0] : null;
     if (k) return k;
     if (!l.length) throw new Refused('no_key', 'This Mac has no key to its backup. One of your devices that was connected with it has one, or the paper you wrote it on.');
-    throw new Refused('which', 'This Mac has keys to several Pylons.', { needs: { keys: l.map((x) => ({ id: x.id, name: x.name })) } });
+    throw new Refused('which', l.length > 1 ? 'This Mac has keys to several Pylons.' : `This Mac only has the key of ${l[0].name}. It may not be the one.`, { needs: { keys: l.map((x) => ({ id: x.id, name: x.name })) } });
   }
   // Gives the new machine the key to its backup. Only ever from the user's own click (act, and the card in bringBack): whoever gets it can
   // read the backup, and that this machine is theirs is Cloud's word. It's sealed, so Cloud can't read it.
-  async give(name, { paper, id } = {}, more) {
+  // thing: the one it was asked for; another may have its name by now.
+  async give(name, { paper, id, thing } = {}, more) {
     const r = await this.waiting(name, more), to = SEAL.sealOf(r.key_for);
+    if (thing && r.id !== thing) throw new Refused('changed', `${name} is another one by now.`);
     if (!to) throw new Refused('bad_seal', 'The new machine didn’t prove which one it is, so Pylon gave it no key.');
     const k = paper === undefined ? this.keyOf(r, id) : null, key = k ? k.key : SEAL.typed(paper);
     if (!key) throw new Refused('bad_paper', 'That isn’t a whole key: it has 28 letters and digits.');
@@ -195,16 +218,16 @@ class Pylons {
     let m = this.of(r.id);
     if (!m) this.all.push(m = { of: this.who(), id: r.id, name: r.name, at: Date.now() });
     // This device isn't among that Pylon's (every device was lost, and this is the paper): it gets a link, sealed to this key.
-    const known = k && this.o.devices.has(k.home);
+    const known = k && (this.o.devices.has(k.home) || this.o.devices.hidden(k.home));
     if (!known) { delete m.home; if (!m.priv) Object.assign(m, this.half()); }
+    delete m.tried;
     m.fault = ''; m.relinked = Date.now();
     this.save();
     this.said.delete(r.id); // (before: its answer may come first)
     await this.tells(name, { do: 'key', sealed: SEAL.seal(JSON.stringify({ key, server: r.key_for.server, ...(!known && { to: m.pub }) }), to) }, more);
-    m.gave = r.key_for.server;
-    if (known) { m.home = k.home; delete m.priv; delete m.pub; }
+    // (Whose it is, is only known once it opened: settle.)
+    Object.assign(m, { gave: r.key_for.server, gaveAt: Date.now() }, known && { tried: k.id });
     this.save();
-    if (known) this.o.keys.tie(k.home, r.id);
     this.o.tell(); this.soon();
     return { given: true };
   }
@@ -212,13 +235,15 @@ class Pylons {
   async bringBack(name, ctx) {
     const { asks } = this.o, r = await this.waiting(name, { signal: ctx.signal });
     if (!SEAL.sealOf(r.key_for)) throw new Refused('bad_seal', 'The new machine didn’t prove which one it is. Pylon gives it no key.');
-    this.keyOf(r);
+    if (this.trying(r)) return; // (the user did, after the command that asked was over)
+    const k = this.keyOf(r, '', true), sure = this.o.keys.sure([r.id, (this.of(r.id) || {}).was]).includes(k);
     if (!asks.can(ctx)) throw new Refused('not_yet', 'Only the user can do this, on a card in a conversation.');
-    let given = false;
+    let given = false, gone = false;
     const how = await asks.stands(ctx, { what: `bring back ${r.id} ${r.key_for.server}`, still: true, said: `Brought ${name} back`, done: `You brought ${name} back`,
-      view: () => ({ title: `Bring ${name} back?`, detail: 'A new machine in the cloud is ready for it. This Mac has the key to its backup.', label: 'Bring it back' }),
-      open: async () => { await this.give(name); given = true; }, ready: () => given });
+      view: () => ({ title: `Bring ${name} back?`, detail: `A new machine in the cloud is ready for it. ${sure ? 'This Mac has the key to its backup.' : `This Mac only has the key of ${k.name}, and tries that one.`}`, label: 'Bring it back' }),
+      open: async () => { try { await this.give(name, { id: k.id, thing: r.id }); given = true; } catch (e) { gone = ['changed', 'not_found', 'not_ready'].includes(e.word); throw e; } }, ready: () => given, gone: () => gone });
     if (how === 'done') return;
+    if (how === 'gone') throw new Refused('not_ready', `${name} no longer waits for a key. pyl cloud show ${name} says how it is.`);
     throw how === 'no' ? new Refused('not_in', `The user doesn’t want ${name} back now. Don’t ask again.`) : new Refused('not_yet', `The user hasn’t answered yet. ${name} waits.`);
   }
 
@@ -231,16 +256,18 @@ class Pylons {
   // 'backing_up', 'removing', 'copy' (removed, its backup kept until keptUntil). health: ok, care, down (why, help: Cloud's words).
   row(r) {
     const m = this.of(r.id) || {}, c = r.machine || {}, b = c.backup || {}, said = this.said.get(r.id), coming = COMING.includes(r.state);
-    const gave = r.needs_key && m.gave && m.gave === (r.key_for || {}).server && !(said && said.do === 'key');
+    const gave = this.trying(r);
     const state = !coming ? r.state : r.needs_key ? (gave ? 'restoring' : 'needs_key') : r.setup === 'restoring' ? 'restoring' : r.state === 'starting' ? 'starting' : 'setting_up';
     let keys = 0; if (state === 'needs_key') keys = this.o.keys.fits([r.id, m.was]).length;
+    const home = state === 'copy' ? '' : this.home({ ...m, id: r.id }), paper = this.o.keys.paperOf(r.id);
     return { id: r.id, name: r.name, state, step: state !== 'setting_up' ? '' : r.link || !['system', 'pylon', 'starting'].includes(r.setup) ? 'connecting' : r.setup,
       tier: r.tier, month: r.month_micros, pausedFor: r.paused_for || [], confirm: r.confirm || null, keptUntil: r.copy_until || '',
       health: r.health || '', why: r.health_why || '', help: r.health_help || '',
       version: c.version || '', update: (c.update || {}).ready || '', updateFailed: (c.update || {}).error || '', disk: c.disk, memory: c.memory,
       // onlyYou: a device of the user's has a key, so "only you can open them" is true. Before that they can't be relied on.
       backup: { last: b.last || '', bytes: b.bytes || 0, failed: b.error || '', onlyYou: b.only_you_can_open === true },
-      home: this.home(m), fault: m.fault || '', orderedHere: !!m.id, keys, // keys: how many of this device's may open it
+      // needs: how many things wait for the user there. paperAt: when they wrote its paper key down, 0: not yet.
+      home, needs: home ? this.o.devices.needs(home) : 0, paperAt: (paper && paper.paperAt) || 0, fault: m.fault || '', orderedHere: !!m.id && !m.other, keys, // keys: how many of this device's may open it
       said: said || null };
   }
   // What a screen asks for. → its answer, or { fault: { word, say, needs } }. No agent can call this (operate.js).
@@ -268,7 +295,8 @@ class Pylons {
       case 'connect': { const m = r && this.of(r.id); if (!r || !COMING.includes(r.state)) throw new Refused('not_ready', 'It makes no link now.'); const y = m || { of: this.who(), id: r.id, name, at: Date.now() }; if (!m) { this.o.kept.anew(); this.all.push(y); } await this.relink(y, true); return {}; }
       case 'key': return this.give(name, { paper: x.paper, id: x.key });
       case 'paper': return keys.paper(r ? r.id : String(x.id || ''));
-      case 'open': { const h = r && this.home(this.of(r.id) || {}); if (!h) throw new Refused('not_connected', 'This Mac isn’t connected with it.'); await devices.show(h); return {}; }
+      case 'paper-kept': keys.paperKept(r ? r.id : String(x.id || '')); return {}; // they wrote it down, or printed it
+      case 'open': { const h = r && this.home(this.of(r.id) || { id: r.id }); if (!h) throw new Refused('not_connected', 'This Mac isn’t connected with it.'); await devices.show(h); return {}; }
       case 'restart': case 'update': if (r) this.said.delete(r.id); return this.tells(name, { do: x.do, ...(x.do === 'restart' && { what: x.what === 'machine' ? 'machine' : 'pylon' }) });
       case 'back-up': return cloud.change('cloud', 'backup', who);
       case 'pause': return cloud.change('cloud', 'pause', { ...who, on: true });

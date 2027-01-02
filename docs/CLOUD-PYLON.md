@@ -8,6 +8,7 @@ There's no screen yet: what one needs is below.
 |---|---|
 | src/cloud-pylon.js | ordering one, connecting, how it is, bringing it back; `view()` and `act()` for a screen |
 | src/cloud-pylon-cmd.js | what `pyl cloud` says and does for one, and what the agent that ordered it hears |
+| src/cloud-entry.js | when its entry shows among the devices, and when it's kept unseen |
 | src/cloud-keys.js | the sealed file, and this device's keys to the backups |
 | src/cloud-seal.js | seals (JWE) to and from the machine, whether a seal is that machine's, keys of 28 letters |
 | src/on-server-keys.js | on the rented machine: takes the devices' keys and hands them to root |
@@ -23,6 +24,13 @@ There's no screen yet: what one needs is below.
 - Connected: the private half is thrown away. Lost before that: a new half, and the machine is asked for a new link (at most every ten
   minutes). Cloud refuses it once a device is connected (`has_device`), and gives a link only to the Pylon that ordered.
 - The user's window stays where it is: a toast says it's ready.
+- From then on it's one more device, like another Mac (docs/DEVICES.md: the menu, offline, notices), under the name it was ordered with.
+  `homes` in the devices' view marks it with `cloud: true`. Its agents are seen only there, never among this Mac's.
+- `needs` in its row and in `homes`: how many things wait for the user there (docs/DEVICES.md). `paperAt`: when they said they wrote its
+  paper key down (`paper-kept`).
+- Removed at Cloud, its entry leaves by itself, and is kept unseen (`away`, devices.js) while its backup is. Brought back, the same entry
+  shows again once the key has opened the backup. Paused, or on a new machine, it stays. Not in Cloud's list any more: unseen at once, and
+  dropped with its key a week later, so one wrong answer loses nothing.
 
 ## Keys to the backups
 
@@ -32,12 +40,14 @@ There's no screen yet: what one needs is below.
 - On the machine: `<data>/server/keys/<who>` (`mac-<device>`, `paper-<device>`) holds one key, or nothing to take it away. Root takes it
   into the backups, deletes the file and notes it in `/opt/pylon/keys.json`. `/opt/pylon/cloud.json` has the machine's number.
 - A device that's disconnected loses its key there; the one on paper stays, as it's for when every device is lost.
+- A machine has the keys given to that machine. Brought back or on another machine, it's given them again: each connection asks which one
+  it is, and Cloud's word that nobody can open its backups makes this Mac ask too.
 - A phone has none yet.
 
 ## Secrets
 
 - cloud-pylons.sealed, sealed as the vault is: the private halves and the keys. A file that can't be opened is never written over: the
-  next order or key puts it aside (`.shut-…`). Keys are never deleted: a backup may outlive its machine.
+  next order or key puts it aside (`.shut-…`). A key goes only once what it opens has been gone for a week.
 - None of it is in a log, in `view()`, in an agent's answer, or in what Cloud gets. Only `paper` gives a key, to the page that asks.
 - Guests can't ask for any of it (names that begin with `account-`), and no agent can press it (NEVER in operate.js).
 
@@ -47,6 +57,8 @@ A new machine made from a backup waits with `needs_key`. It shows a seal to lock
 for a while. Pylon checks that, and gives the key only on the user's click: that the machine is theirs is Cloud's word alone.
 
 - `pyl cloud bring-back <name>`: an agent may ask; the card's button does it.
+- Which key it is may not be known (ordered from another Mac): then `key` answers `which`, with the names, also when there's only one, and the
+  agent's card names it. Only once a key has opened the backup is this Mac known there, and the entry its own.
 - Every device lost: the key on paper is typed (`key` with `paper`), and the machine makes one link for this new device, once the key has
   opened the backup.
 
@@ -71,7 +83,7 @@ In `pyl cloud`, hooked into cloud-cmd.js and cloud-events.js:
 - `health`: `ok`, `care`, `down`, with Cloud's words in `why` and `help`. `version`, `update` (the one that's ready), `updateFailed`, `disk`, `memory` (0 to 1).
 - `backup`: `{ last, bytes, failed, onlyYou }`. `onlyYou` is true once a device of theirs has a key: say "only you can open them" only then.
 - `home`: the connection here, `''` when this Mac has none. `orderedHere`. `tier`, `month` (micros), `confirm` (what the bank wants).
-- `fault`: why it isn't connected yet: `bad_link`, `used`, `has_device`, or a word of link.js. `said`: `{ do, result, why, at }` of the last thing asked (`key`: `wrong_key`).
+- `fault`: why it isn't connected yet: `bad_link`, `used`, `has_device` (a device connected once, so it lets no other in this way: from that device, or remove it and order again), or a word of link.js. `said`: `{ do, result, why, at }` of the last thing asked (`key`: `wrong_key`).
 
 `account-pylons-do {do, name, …}` gives its answer, or `{ fault: { word, say, needs } }`:
 
