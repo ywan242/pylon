@@ -40,8 +40,8 @@ For a page: `account-state`, and the event `account` says look again. It gives
 - `account-more`: `{ ways: [{ kind: 'google' | 'email', address }], macs: [{ id, name, last, this }] }` (`last`: ms or `''`), or `{ fault }`.
   `account-remove {value: id}` gives the same afterwards; this Mac's own id signs out here.
 - Agents get name and address from the account (`pyl email`), and from "Continue with Google" when there's none.
-- To do, each giving the view after it: `account-browser`, `account-google`, `account-ask {value: address}`, `account-again`, `account-code {value}`,
-  `account-new`, `account-cancel`, `account-out`, and Identity's own pages `account-ways`, `account-close`.
+- To do, each giving the view after it: `account-google`, `account-ask {value: address}`, `account-again`, `account-code {value}`,
+  `account-new`, `account-cancel`, `account-out`, and Identity's own page `account-ways` (the account is closed there too).
 - At `new`, `account-google` or `account-ask` with another address adds the proven address to the account that one opens.
 - `account-out` has `listed: true` when Identity didn't answer: signed out here, but still on the account's list.
 

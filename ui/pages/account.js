@@ -23,7 +23,7 @@ function acctCode() {
   const v = A.v, over = v.word === 'code_over', soon = A.sent > Date.now();
   const say = A.wrong ? aBad(v.word === 'wrong_code' ? 'Wrong code.' : v.say || v.fault) : over ? 'That code was too old. We sent a new one.' : 'Or type its code here.';
   return aRow(MAIL, esc(v.address), '', (soon ? SENT : aBtn('Send again', 'again')) + aBtn('Change', 'change'))
-    + aRow(IN, 'Open the link in the email', say, `<input class="ui-field code${A.wrong && v.word === 'wrong_code' ? ' error' : ''}" id="acctCode" inputmode="numeric" autocomplete="one-time-code" placeholder="Code" spellcheck="false" aria-label="Code"${v.step === 'checking' ? ' readonly' : ''}>`);
+    + aRow(IN, 'Open the link in the email', v.word === 'link_only' ? aBad(v.say) : say, v.word === 'link_only' ? '' : `<input class="ui-field code${A.wrong && v.word === 'wrong_code' ? ' error' : ''}" id="acctCode" inputmode="numeric" autocomplete="one-time-code" placeholder="Code" spellcheck="false" aria-label="Code"${v.step === 'checking' ? ' readonly' : ''}>`);
 }
 // Its rows, in every state. first: on the first page, where the signed-in account is one row.
 function acctRows(first) {
@@ -39,6 +39,11 @@ function acctRows(first) {
     + aRow(IN, 'You already have an account', 'This address is added to it.', aBtn('Sign in another way', 'other'));
   return acctWays();
 }
+// What's left of Google's own sign-in from before the account (google-id.js) or from a card (email.js), in Settings: each can be ended.
+function acctOlder() {
+  const G = S.google;
+  return !G || !G.on ? '' : !A.v.signedIn ? youRow() : G.inbox ? aRow('<span class="gsg"></span>', esc(G.inbox), 'Agents use its inbox.', btn('Stop using it', 'you-do', { what: 'out' }, 'small quiet')) : '';
+}
 const acctNote = () => (A.v.signedIn ? '' : note(ACCT_USE));
 
 // In Settings, signed in: how to sign in, and the Macs.
@@ -49,7 +54,7 @@ function acctWaysRow() {
 function aLast(t) {
   const d = t ? new Date(t) : null, now = new Date();
   if (!d || isNaN(d)) return '';
-  return 'Last used ' + (d.toDateString() === now.toDateString() ? 'today' : d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) }));
+  return 'Last used ' + (d.toDateString() === now.toDateString() ? 'today' : d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', ...(now - d < 300 * 864e5 ? {} : { year: 'numeric' }) }));
 }
 function acctMacs() {
   if (!A.v.signedIn) return '';
@@ -128,6 +133,7 @@ async function acctDo(what, d) {
     A.code = ''; A.sent = Math.max(v.resendAt || 0, Date.now() + 3000);
     clearTimeout(sentT); sentT = setTimeout(acctPut, A.sent - Date.now() + 50);
   }
+  if (what === 'out' && S.google && S.google.on && !S.google.inbox) await youDo('out'); // (not shown beside the account: it ends with it)
   if (what === 'change') A.typed = address;
   acctTook(v);
   if (what === 'change' && $('acctMail')) { $('acctMail').focus(); $('acctMail').select(); }

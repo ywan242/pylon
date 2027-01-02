@@ -33,7 +33,7 @@ function renderYou() {
   if (!S.s) return;
   if (WELCOME) return renderWelcome();
   const on = A.v.on; // a Pylon account (account.js), in place of Google's own row
-  $('you').innerHTML = head('You') + `<div class="group">${on ? acctRows() : youRow()}`
+  $('you').innerHTML = head('You') + `<div class="group">${on ? acctRows() + acctOlder() : youRow()}`
     + row('Your name', 'Shown to people you share with.', `<input class="ui-field" data-set-text="yourName" value="${esc(S.s.yourName)}" placeholder="As on this Mac" spellcheck="false" aria-label="Your name">`) + (on ? acctWaysRow() + '</div>' + acctNote() + acctMacs() : '</div>');
   acctDrawn();
 }
