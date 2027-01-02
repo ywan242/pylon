@@ -23,6 +23,15 @@ gives it out on Linux, so its callers don't know the difference.
   which writes only where Pylon's user can: the home folder, temp, disks.
 - A helper's own folders are known by their number (`number`, `LOOK`): a mount follows a link put in a folder's place.
 - A path that isn't there can't be closed. `~/.ssh` is made first; others are left out until the next turn.
+- What Pylon, the person's shell or an AI runs or obeys in the home folder is only to be read for agents
+  (`src/home-closed.js`: one list, each with its reason; a Mac's sandbox could take it too): the shell's files, git's, npm's and
+  curl's settings, the folders on the PATH, the AIs' settings and programs, what Electron loads, the user's services. An agent
+  that wrote there ran as Pylon, outside its box. All the rest of the home folder stays open. One that isn't there is made, in a
+  form that changes nothing. The person's terminal, the Run button and Pylon's own installs have no box, so they write there.
+  An agent that's refused is told to hand over the command (`bin/pyl.js`, by both AIs' hooks).
+  Left: a file the person replaces while an agent works (an editor, `sed -i`) is open in that agent's box until its turn ends; one
+  that's a link of theirs is closed where it leads, but its name can be given to another; `less`, `vim` and the like obey files of
+  their own, run only by the person.
 - What makes a picture or a sound for an agent (`src/maker-linux.js`) gets that agent's words, so its box begins with nothing
   and has only what's put in: `/usr`, a few files of `/etc`, Codex's program, its working folder and a home made for that
   one time. The network is open, as on a Mac: what listens on the server itself is as near as it is there. Of the sign-in it gets

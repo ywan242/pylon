@@ -348,8 +348,20 @@ function takeHandover(argv) {
 // Its errors are thrown away (2>/dev/null): a message for the agent, said there, would be lost, so it waits.
 function quiet() { try { const a = fs.fstatSync(2), b = fs.statSync('/dev/null'); return a.isCharacterDevice() && a.rdev === b.rdev; } catch (e) { return false; } }
 
+const SHUT = () => require('../src/home-closed.js');
+const said = (x) => process.stdout.write(x ? JSON.stringify({ hookSpecificOutput: x }) : '', () => process.exit(0));
+// What a hook says to the agent, with more words added.
+function also(out, more) {
+  let j = { hookSpecificOutput: { hookEventName: 'PostToolUse' } };
+  try { j = JSON.parse(out); } catch (e) { /* it said nothing */ }
+  const s = j.hookSpecificOutput = j.hookSpecificOutput || { hookEventName: 'PostToolUse' };
+  s.additionalContext = [more, s.additionalContext].filter(Boolean).join('\n\n');
+  return JSON.stringify(j);
+}
+
 (async () => {
   const argv = process.argv.slice(2);
+  let shut = '';
   if (argv[0] === 'agent' || argv[0] === 'task') argv[0] += 's'; // as pyl agents (pyl tasks: its older name)
   // pyl check-edits --hook: run by Claude Code's hooks, which say on stdin what the agent just did
   // (the tool, and the file it edited). Passed on as flags, so Pylon checks only that agent's edits.
@@ -366,6 +378,17 @@ function quiet() { try { const a = fs.fstatSync(2), b = fs.statSync('/dev/null')
     });
     try {
       const h = JSON.parse(raw || '{}');
+      // Refused in the home folder (src/home-closed.js, a server's): what to do instead, said at once.
+      const { command: did } = h.tool_input || {};
+      if (h.hook_event_name === 'PreToolUse' && argv[0] === 'check-edits') {
+        const no = SHUT().shutWrite(did);
+        if (no) { said({ hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: no }); return; }
+      }
+      if (argv[0] === 'tasks' && /^PostToolUse/.test(h.hook_event_name || '')) {
+        const back = [h.tool_response, h.error].filter(Boolean).map((x) => (typeof x === 'string' ? x : JSON.stringify(x).replace(/\\n/g, '\n'))).join('\n');
+        shut = SHUT().shutCommand(Array.isArray(did) ? did.join(' ') : did, back);
+        if (h.hook_event_name === 'PostToolUseFailure') { said(shut && { hookEventName: 'PostToolUseFailure', additionalContext: shut }); return; }
+      }
       if (argv[0] === 'tasks') { if (h.agent_id) process.exit(0); const ti = h.tool_input || {}, f = ti.file_path || ti.notebook_path; if (f) argv.push('--path', path.resolve(h.cwd || process.cwd(), String(f))); throw null; } // a message for the task is its main agent's
       const ti = h.tool_input || {};
       if (h.hook_event_name) argv.push('--event', String(h.hook_event_name));
@@ -414,7 +437,7 @@ function quiet() { try { const a = fs.fstatSync(2), b = fs.statSync('/dev/null')
     if (!e.down || !(await launch())) unreached(e);
     try { r = await post(body); } catch (e2) { unreached(e2); }
   }
-  const out = String(r.out || '');
+  const out = shut ? also(String(r.out || ''), shut) : String(r.out || '');
   // An app's guide, the first time it's used in a task: on stderr, so output sent to a file stays clean.
   if (r.skill) process.stderr.write(String(r.skill) + '\n\n');
   // Messages for the agent too: in a pipe or a file they'd spoil what it asked for.
