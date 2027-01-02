@@ -2,7 +2,7 @@
 // “You” with a Pylon account: signing in with Google or an email address, its Macs, its ways in (docs/ACCOUNT.md has the calls;
 // you.js puts it on the first page and in Settings). Shown once the account's services are set (on); until then you.js draws
 // Google's own sign-in. The code from the email stays in its field: no state, log or HTML of this page has it.
-const A = { v: { on: false }, more: null, typed: '', code: '', was: '', other: false, sent: 0, wrong: false, mine: false, ask: '', busy: false };
+const A = { v: { on: false }, more: null, typed: '', code: '', was: '', other: false, proven: '', sent: 0, wrong: false, mine: false, ask: '', busy: false };
 const ACCT_USE = 'Optional. One account for all your Macs. Agents use its name and email to sign up for services and accept their terms.';
 const aico = (d, s, w) => `<svg class="ico" width="${s}" height="${s}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const MAIL = aico('<rect x="2" y="3.5" width="12" height="9" rx="1.5"/><path d="M2.5 4.5L8 9l5.5-4.5"/>', 18, 1.3); // (a Mac's is settings.js's LAPTOP)
@@ -35,8 +35,8 @@ function acctRows(first) {
   if (at === 'browser') return v.step === 'checking' ? aRow('', 'Google account', '', '<span class="st">Checking…</span>' + aBtn('Cancel', 'cancel'))
     : aRow('', 'Finish in your browser', 'Pick your Google account there.', aBtn('Open again', 'google') + aBtn('Cancel', 'cancel'));
   if (at === 'code') return acctCode();
-  if (at === 'new' && !A.other) return aRow(MAIL, esc(v.address), aBad(v.fault) || 'No account with it yet.', `<button class="ui-button" data-act="acct-do" data-what="new"${v.step === 'checking' ? ' disabled' : ''}>Make a new account</button>`)
-    + aRow(IN, 'You already have an account', 'This address is added to it.', aBtn('Sign in another way', 'other'));
+  if (at === 'new') return aRow(MAIL, esc(A.proven || v.address), aBad(v.fault || (v.word && v.say)) || 'No account with it yet.', `<button class="ui-button" data-act="acct-do" data-what="new"${v.step === 'checking' ? ' disabled' : ''}>Make a new account</button>`)
+    + (A.other ? acctWays() : aRow(IN, 'You already have an account', 'This address is added to it.', aBtn('Sign in another way', 'other')));
   return acctWays();
 }
 // What's left of Google's own sign-in from before the account (google-id.js) or from a card (email.js), in Settings: each can be ended.
@@ -100,10 +100,12 @@ function acctTook(v) {
     if (v.step !== 'code' || at !== 'code' || v.word === 'code_over') A.code = '';
     A.wrong = v.step === 'code' && v.word !== 'code_over' && !!(v.word || v.fault);
     if (v.step !== 'new') A.other = false;
-    if (!v.step && v.address) A.typed = v.address;
+    if (v.step === 'new') A.proven = v.address;
+    if (!v.step && (v.address || A.proven)) A.typed = v.address || A.proven; // (another way left halfway: the proven address needn't be typed again)
+    if (!v.step) A.proven = '';
     if (v.step === 'code' && at !== 'code') A.sent = 0;
   }
-  if (v.signedIn) Object.assign(A, { typed: '', code: '', other: false }); else Object.assign(A, { more: null, ask: '' });
+  if (v.signedIn) Object.assign(A, { typed: '', code: '', other: false, proven: '' }); else Object.assign(A, { more: null, ask: '' });
   acctPut();
   const c = $('acctCode');
   if (c && v.step === 'code' && A.mine) { if (at !== 'code') c.focus(); else if (A.wrong && document.activeElement === c) c.select(); }
