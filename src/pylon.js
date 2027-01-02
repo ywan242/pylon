@@ -9,6 +9,7 @@ const { whatChanged, batchChanges } = require('./web-outline');
 const { makeEnded } = require('./ended');
 const { sameName, nameIn } = require('./signed-as');
 const { hasWords } = require('./words');
+const PLACE = require('./maker-place');
 const { startOf } = require('./settingup');
 const FIND = require('./find');
 const { execFile } = require('child_process');
@@ -3424,17 +3425,23 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         locked(it);
         const at = (f) => { const x = String(f).replace(/^~(?=$|\/)/, require('os').homedir()); if (path.isAbsolute(x)) return x; if (/^(\.\/)?pictures\//.test(x)) return store.picFile(it, x); return path.resolve(ctx.cwd && path.isAbsolute(ctx.cwd) ? ctx.cwd : ctx.task ? taskDir(ctx.task) : process.cwd(), x); };
         const here = (f) => mayReach(at(f), ctx);
-        const tmp = path.join(require('os').tmpdir(), `pylon-design-pic-${Date.now()}.png`);
+        // Made in a folder no agent reaches, then put in the design under a name of its own: [what made it, the name].
+        const drawn = async (o, name) => {
+          const dir = PLACE.folder('pylon-design-pic-');
+          try {
+            let r;
+            try { r = await D.image(prompt, path.join(dir, 'made.png'), o); } catch (e) { return [null, '', { out: e.message, code: 1 }]; }
+            return [r, store.addPicture(it, r.file, name)];
+          } finally { PLACE.gone(dir); }
+        };
         const want = valueOf(rest, '--with');
         if (edit !== undefined) {
           const was = String(edit).replace(/^(\.\/)?pictures\//, '');
           let src = '';
           try { src = store.picFile(it, was); } catch (e) { /* not a name */ }
           if (!src || !fs.existsSync(src)) return { out: `No picture ${edit} in ${m.title}. pyl designs pictures "${m.title}" lists them.`, code: 64 };
-          let r;
-          try { r = await D.image(prompt, tmp, { like: src, edit: true, with: want, signal: ctx.signal }); } catch (e) { return { out: e.message, code: 1 }; }
-          const name = store.addPicture(it, r.file, valueOf(rest, '--name') || was.replace(/(-\d+)?\.[a-z]+$/i, ''));
-          try { fs.rmSync(r.file, { force: true }); } catch (e) { /* gone */ }
+          const [r, name, no] = await drawn({ like: src, edit: true, with: want, signal: ctx.signal }, valueOf(rest, '--name') || was.replace(/(-\d+)?\.[a-z]+$/i, ''));
+          if (no) return no;
           // Each artboard that showed the old one: a new version showing the new one (Undo brings it back).
           const esc = was.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
           const re = new RegExp(`((?:^|["'(\\s=,])(?:\\./)?pictures/)${esc}(?=$|["')\\s,?#])`, 'g');
@@ -3451,10 +3458,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         if (size !== undefined && !require('./images').SHAPES[size]) return { out: `--size is one of: ${Object.keys(require('./images').SHAPES).join(', ')}.`, code: 64 };
         const like = valueOf(rest, '--like');
         if (like !== undefined && !fs.existsSync(here(like))) return { out: `No picture at ${like}.`, code: 64 };
-        let r;
-        try { r = await D.image(prompt, tmp, { size, like: like === undefined ? '' : here(like), with: want, signal: ctx.signal }); } catch (e) { return { out: e.message, code: 1 }; }
-        const name = store.addPicture(it, r.file, valueOf(rest, '--name') || prompt.split(/\s+/).slice(0, 4).join(' '));
-        try { fs.rmSync(r.file, { force: true }); } catch (e) { /* gone */ }
+        const [r, name, no] = await drawn({ size, like: like === undefined ? '' : here(like), with: want, signal: ctx.signal }, valueOf(rest, '--name') || prompt.split(/\s+/).slice(0, 4).join(' '));
+        if (no) return no;
         return { out: `Made pictures/${name} with ${r.name} in ${Math.round(r.ms / 1000)} s. Show it in an artboard with src="pictures/${name}" (or url(pictures/${name}) in CSS); Pylon puts it in wherever the design is shown or exported. Look at it first: ${store.picFile(it, name)}`, code: 0, file: store.picFile(it, name) };
       }
       if (sub === 'read' || sub === 'info') {

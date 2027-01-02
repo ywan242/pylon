@@ -2,7 +2,6 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const os = require('os');
 const { execFile } = require('child_process');
 const design = require('./design');
 const SCR = require('./screens');
@@ -14,6 +13,7 @@ const THEIRS = require('./theirs');
 const NP = require('./note-page');
 const { svg: appIconSvg } = require('./app-icons');
 const { picture } = require('./convert');
+const PLACE = require('./maker-place');
 const { uiJs } = require('./where');
 // Handed in (main.js, give):
 //   ground: wsNow sendPages wsFor ROOT PAGES
@@ -44,10 +44,10 @@ const FILE_KEY = crypto.randomBytes(16).toString('hex');
 function viewable(p) {
   let st;
   try { st = fs.statSync(p); } catch (e) { return Promise.resolve(''); }
-  const dir = path.join(os.tmpdir(), 'pyl-view');
+  let dir;
+  try { dir = PLACE.kept('pyl-view'); } catch (e) { return Promise.resolve(''); }
   const to = path.join(dir, crypto.createHash('sha1').update(`${p}:${st.mtimeMs}:${st.size}`).digest('hex') + '.jpg');
   if (fs.existsSync(to)) return Promise.resolve(to);
-  fs.mkdirSync(dir, { recursive: true });
   return new Promise((resolve) => execFile(...picture(p, to, { kind: 'jpeg', side: 3000 }), { timeout: 60000 }, (err) => resolve(!err && fs.existsSync(to) ? to : '')));
 }
 // The design system (src/design.js): one stylesheet, system.css, made of Pylon's tokens with this
