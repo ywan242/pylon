@@ -139,6 +139,8 @@ const TESTS = {
     const r = a.pylons.act({ do: 'paper', name: 'home' }); await sleep(30); t.m.root_(); const p = await r;
     assert.match(p.paper, /^([A-HJ-NP-Z2-9]{4}-){6}[A-HJ-NP-Z2-9]{4}$/); assert.strictEqual(p.works, true);
     assert.deepStrictEqual(await a.pylons.act({ do: 'paper', name: 'home' }), p, 'the same one again'); assert.strictEqual(t.m.opens.size, 2); plain(a);
+    // How long its last backup would be kept: Cloud's word, and none where it says none.
+    assert.strictEqual(a.pylons.view().list[0].keepDays, 0); c.thing('home').copy_days = 30; await a.pylons.look(); assert.strictEqual(a.pylons.view().list[0].keepDays, 30);
     // Written down: said once, and kept. How many things wait for the user there comes with the row.
     assert.deepStrictEqual([a.pylons.view().list[0].paperAt, a.pylons.view().list[0].needs], [0, 0]); await a.pylons.act({ do: 'paper-kept', name: 'home' }); a.homes[0].needs = 2;
     assert(Date.now() - a.pylons.view().list[0].paperAt < 5000); assert.strictEqual(a.pylons.view().list[0].needs, 2); assert(a.kept.data.keys[0].paperAt);

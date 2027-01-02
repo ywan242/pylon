@@ -272,6 +272,7 @@ class Pylons {
     const home = state === 'copy' ? '' : this.home({ ...m, id: r.id }), paper = this.o.keys.paperOf(r.id);
     return { id: r.id, name: r.name, title: shownName(r.name), state, step: state !== 'setting_up' ? '' : r.link || !['system', 'pylon', 'starting'].includes(r.setup) ? 'connecting' : r.setup,
       tier: r.tier, month: r.month_micros, pausedFor: r.paused_for || [], confirm: r.confirm || null, keptUntil: r.copy_until || '',
+      keepDays: r.copy_days > 0 ? r.copy_days : 0, // how long its last backup is kept once it's removed, 0: none would be
       health: r.health || '', why: r.health_why || '', help: r.health_help || '', healthSince: r.health_since || '',
       includes: r.includes || null, nextBill: r.next_bill || '', feeUntil: r.fee_until || '',
       version: c.version || '', update: (c.update || {}).ready || '', updateFailed: (c.update || {}).error || '', disk: c.disk, memory: c.memory, processor: c.processor,

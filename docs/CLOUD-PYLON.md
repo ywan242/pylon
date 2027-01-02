@@ -109,7 +109,7 @@ unless the three services are set and Cloud has an offer (or there is one alread
 `account-pylons` gives `{ on, down, at, list }`; the event `account` says look again. `down`: why Cloud can't be asked; the list is then of `at`. Each:
 
 - `state`: `setting_up` (`step`: `system`, `pylon`, `starting`, `connecting`), `needs_key` (`keys`: how many of this device's may open it; 0: the paper),
-  `restoring`, `running`, `pausing`, `paused` (`pausedFor`), `starting`, `changing`, `backing_up`, `removing`, `copy` (removed; its backup is kept until `keptUntil`).
+  `restoring`, `running`, `pausing`, `paused` (`pausedFor`), `starting`, `changing`, `backing_up`, `removing`, `copy` (removed; its backup is kept until `keptUntil`; before that `keepDays` says for how long it would be, 0: none would).
 - `health`: `ok`, `care`, `down`, with Cloud's words in `why` and `help`, since `healthSince`. `version`, `update` (the one that's ready), `updateFailed`, `disk`, `memory` (0 to 1).
 - `backup`: `{ last, bytes, failed, onlyYou }`. `onlyYou` is true once a device of theirs has a key: say "only you can open them" only then.
 - `home`: the connection here, `''` when this Mac has none. `orderedHere`. `tier`, `month` (micros), `confirm` (what the bank wants).
