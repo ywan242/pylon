@@ -19,8 +19,11 @@ const { findClaude } = require('./claude');
 const { findCodex } = require('./codex');
 const { KINDS } = require('./vault');
 const SHUT = require('./shut');
+const FAR = require('./signin-far');
 const crypto = require('crypto');
 const { VERSION } = require('./mcp');
+const CONVERT = require('./convert');
+const { hang: HANG } = require('./terminal');
 // Handed in (main.js, give):
 //   agents-main: AGENTS
 //   ai-main: aiTry agentOptions agentStatus testAuthNow installed
@@ -167,6 +170,12 @@ async function pageCommand(t, cmd, arg) {
     // Their Pylons in the cloud (docs/CLOUD-PYLON.md).
     case 'account-pylons': return ACCOUNT.pylons();
     case 'account-pylons-do': return ACCOUNT.pylonsDo(a);
+    // A Pylon in the cloud, its page (ui/pages/cloud.js; src/cloud-page.js). The event account: look again. The next four only open a page.
+    case 'cloud-pylon-state': return ACCOUNT.cloudPage();
+    case 'cloud-pylon-do': return ACCOUNT.cloudPageDo(a);
+    case 'cloud-pylon-open': case 'cloud-pylon-back': openPage(`browser://cloud/?id=${encodeURIComponent(String(a.id || ''))}`); return true;
+    case 'cloud-pylon-order': openPage('browser://cloud/'); return true;
+    case 'cloud-pylon-settings': openSettings('cloud'); closeTab(t.id); return true;
     case 'account-more': case 'account-remove': case 'account-google': case 'account-ask': case 'account-again': case 'account-code': case 'account-new': case 'account-cancel': case 'account-out': case 'account-ways': return ACCOUNT.act(cmd.slice(8), a.value, !!usedThere());
     case 'google-begin': case 'google-cancel': case 'google-out': return googleDo(cmd.slice(7));
     case 'welcome-icon': return fs.readFileSync(path.join(__dirname, '..', 'assets', 'icon.svg'), 'utf8').replace(/<!--[\s\S]*?-->/g, '').replace(/width="1024" height="1024"/, 'width="44" height="44"').replace('viewBox="0 0 1024 1024"', 'viewBox="100 100 824 824"').replace(/ filter="url\(#shadow\)"/, '');
@@ -944,14 +953,14 @@ async function pageCommand(t, cmd, arg) {
       if (a.act === 'sound') return IS_SOUND.test(p) ? soundOf(p, a.id, a.name) : null;
       if (a.act === 'hear') return IS_SOUND.test(p) ? rawUrl(a.id, a.name, p) : ''; // (at once: the shape of a long one takes a while)
       if (a.act === 'thumb' || a.act === 'full') return IMG_EXT.test(p) ? attachThumb(p, a.act === 'full' ? 2400 : 640) : '';
-      // A picture as PNG, JPEG, HEIC, TIFF or PDF (macOS's sips converts it); anything else as it is.
+      // A picture as PNG, JPEG, HEIC, TIFF or PDF (converted); anything else as it is.
       if (a.act === 'export') {
         const ext = path.extname(p).slice(1).toLowerCase(), as = String(a.as || '');
         const base = safeName(path.basename(p, path.extname(p)), 'File');
         if (as === 'copy' || !as) return saveTo(base, ext, (out) => fs.copyFileSync(p, out));
         const fmt = { png: 'png', jpg: 'jpeg', heic: 'heic', tiff: 'tiff', pdf: 'pdf' }[as];
         if (!fmt) throw new Error('Export as PNG, JPEG, HEIC, TIFF or PDF.');
-        return saveTo(base, as, (out) => (ext === as || (ext === 'jpeg' && as === 'jpg') ? fs.copyFileSync(p, out) : runFile('/usr/bin/sips', ['-s', 'format', fmt, p, '--out', out])));
+        return saveTo(base, as, (out) => (ext === as || (ext === 'jpeg' && as === 'jpg') ? fs.copyFileSync(p, out) : runFile(...CONVERT.picture(p, out, { kind: fmt }))));
       }
       return { tab: (await fileView(a.id, fileUrl(a.id, a.name))).id };
     }
@@ -1056,7 +1065,7 @@ async function pageCommand(t, cmd, arg) {
     case 'term-resize': { const tm = terms.get(String(a.id)); if (tm && String(a.id).startsWith('local:')) localTermSize(tm, a.cols, a.rows); return true; }
     case 'term-input': { const tm = terms.get(a.id); if (tm && tm.proc) tm.write(a.data); return true; }
     case 'term-close': {
-      if (String(a).startsWith('local:')) { const tm = terms.get(String(a)); if (tm && tm.proc) tm.proc.kill('SIGHUP'); return true; }
+      if (String(a).startsWith('local:')) { const tm = terms.get(String(a)); if (tm && tm.proc) tm.proc.kill(HANG); return true; }
       const c = conns.get(String(a));
       await endSsh(c);
       conns.setState(c.id, { state: '', note: 'Signed out' });
@@ -1064,9 +1073,9 @@ async function pageCommand(t, cmd, arg) {
       return true;
     }
     // Settings
-    case 'settings-get': return { settings: settings.all, kinds: KINDS };
+    case 'settings-get': return { server: FAR.on, settings: settings.all, kinds: KINDS };
     case 'settings-set': { if (['pylonProject', 'sharedWs', 'email', 'emailWas', 'emailHad', 'emailConn', 'emailHalf', 'emailKept', 'emailShut', 'emailOwn', 'emailThen', 'signUps'].includes(String(a.key).split('.')[0])) throw new Error('Not from a page.'); const r = settings.set(a.key, a.value); if (a.key === 'emailMail') { mailNow().mail(); pushState(); } if (a.key === 'agent') checkSetup(); if (a.key === 'keepAwake' && devices) devices.awake(); return r; }
-    case 'status': return agentStatus();
+    case 'status': { const st = await agentStatus(); return (usedThere() || {}).agent ? FAR.veil(st) : st; }
     // How much of each AI's plan is used (aiusage-main.js): what's known now; the event ai-usage has what's new.
     case 'ai-usage': return usageAsk();
     // Opens at login: as macOS has it. (Turned off in System Settings, only there it's turned on again: that opens.)
@@ -1090,7 +1099,7 @@ async function pageCommand(t, cmd, arg) {
     }
     case 'login-code': if (signIns[a.id]) signIns[a.id].code(a.code); return true;
     case 'login-cancel': if (signIns[a]) signIns[a].cancel(); return true;
-    case 'login-tab': { const at = signInTabs[a]; if (at && at.url) shell.openExternal(at.url).catch(() => {}); return true; }
+    case 'login-tab': { const at = signInTabs[a]; if (at && at.url) { const { type } = signIns[a].now() || {}; if (type) clipboard.writeText(type); shell.openExternal(at.url).catch(() => {}); } return true; }
     case 'token-new': {
       conf.token = crypto.randomBytes(24).toString('hex');
       writeJson('connect.json', conf);

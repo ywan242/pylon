@@ -40,6 +40,7 @@ const nowOf = (t) => { if (t.waitsFor) return { text: `Waiting for ${t.waitsFor}
 function lineOf(t) {
   const now = nowOf(t);
   if (now) return now.text;
+  if (t.far) return `Waits for ${t.far.name}`;
   if (t.ai && t.status === 'waits') return t.ai.short;
   if (t.error && t.status === 'failed') return cut(STEPS.gist(t.error).first, 140);
   for (let i = t.steps.length - 1; i >= 0 && i > t.steps.length - 200; i--) {
@@ -228,8 +229,11 @@ function cardOf(t, mac) {
   if (r && r.kind === 'yesno') return { q: r.id, k: 'run', title: 'The command asks', detail: r.lines, mono: true, yes: 'Yes', no: 'No' };
   if (r && r.kind === 'password') return { q: r.id, k: 'mac', run: true, title: `Type your password on ${mac}`, detail: 'The command asks for it there. It can’t be typed on the phone.' };
   if (r) return { q: r.id, k: 'mac', run: true, title: `Answer on ${mac}`, detail: r.lines, mono: true };
+  if (t.far) return farCard(t.far);
   return t.status === 'needs' ? { q: '', k: 'mac', title: 'Waiting for you on the page', detail: `Open this conversation on ${mac}.` } : null;
 }
+// On a server: the AI it waits for, to be signed in to here (signin-far.js, card).
+const farCard = (f) => Object.assign({ q: `ai:${f.ai}`, k: 'ai', title: `Sign in to ${f.name}`, detail: f.say || '' }, f.way ? { way: f.way, name: f.name, run: f.run, url: f.url, type: f.type, opened: f.opened, checking: f.checking, bad: f.bad } : {});
 // The same for a card in another agent's words, from what asks-main.js makes of it (needs.js).
 function nearCard(c, mac) {
   if (c.k === 'question') return cardOf({ ask: { id: c.q, type: 'question', ask: c.title, options: c.options, multi: c.multi, things: c.things, files: c.files } }, mac);
@@ -241,30 +245,31 @@ function nearCard(c, mac) {
 // All that wait over its message box (asks-main.js, cardsOver), each with whose it is. Its own key, sign-in or step on a page says
 // what to do about it; another agent's is settled in that one's conversation.
 function cardsOf(t, mac) {
-  return (t.cards || []).map((c) => {
+  return (t.far ? [Object.assign(farCard(t.far), { id: t.id, who: t.name })] : []).concat((t.cards || []).map((c) => {
     const own = c.task === t.id, is = (x) => x && x.id === c.q, one = (o) => cardOf(o, mac);
     const x = !own || c.k === 'question' || c.k === 'approve' ? nearCard(c, mac) : c.k === 'key' ? one({ key: { id: c.q, title: c.title, left: c.left } }) : c.k === 'pay' ? one({ pay: { id: c.q, title: c.title, left: c.left } })
       : c.k === 'signin' ? one({ signin: is(t.signin) ? t.signin : { id: c.q, title: c.title } }) : is(t.guide) ? one({ guide: t.guide }) : is(t.runAsk) ? one({ runAsk: t.runAsk }) : Object.assign(one({ status: 'needs' }), { q: c.q });
     return Object.assign(x, { id: c.task, who: c.name, at: c.at, ...(c.for ? { for: c.for } : {}) });
-  });
+  }));
 }
 function talkOf(t, want, mac, had = -1, more = 0) {
   const l = foldedOf(t, want, mac, had, more);
   const waits = (m) => ({ id: m.id, k: 'q' + m.id, ...(m.mid ? { mid: m.mid } : {}), ...(m.out ? { out: m.out, box: m.box, why: m.why, no: m.no, ...(m.q ? { q: m.q } : {}) } : {}), at: m.at, who: m.from ? m.from.name : '', ...(m.who ? { by: m.who.name } : {}), ...(((m.who || {}).id || '') !== ((t.turnOf || {}).id || '') ? { after: t.turnOf ? `${t.turnOf.name}’s` : 'yours' } : {}), text: m.comments ? (m.comments.items || []).map((x) => x.text).join('\n') : m.safe || m.text, re: m.re || '', files: files(m.files) });
-  return Object.assign({ id: t.id, name: t.name, status: t.status, working: !!t.working && !(t.there && t.nostop), now: nowOf(t), stops: !!(t.left && t.left.stops && t.status === 'running'), card: cardOf(t, mac), cards: cardsOf(t, mac), ...(t.signedIn ? { in: t.signedIn } : {}), site: t.site ? { conn: t.site.conn, name: t.site.name, host: t.site.host || '' } : null, error: t.error || '', ...(t.paused ? { paused: t.paused } : {}), ...(t.ai ? { ai: { name: t.ai.name, line: t.ai.line.replace('on this Mac', 'on your Mac'), ...(t.ai.needs ? { needs: true } : {}) } } : {}), cut: t.status === 'stopped' && !!t.interrupted,
+  return Object.assign({ id: t.id, name: t.name, status: t.status, working: !!t.working && !(t.there && t.nostop), now: nowOf(t), stops: !!(t.left && t.left.stops && t.status === 'running'), card: cardOf(t, mac), cards: cardsOf(t, mac), ...(t.signedIn ? { in: t.signedIn } : {}), site: t.site ? { conn: t.site.conn, name: t.site.name, host: t.site.host || '' } : null, error: t.error || '', ...(t.paused ? { paused: t.paused } : {}), ...(t.ai ? { ai: { name: t.ai.name, line: t.ai.line.replace('on this Mac', 'on your Mac'), ...(t.ai.needs ? { needs: true } : {}), ...(t.far ? { card: true } : {}) } } : {}), cut: t.status === 'stopped' && !!t.interrupted,
     first: t.first && t.first.about ? { about: t.first.about.replace('on this Mac', 'on your Mac'), starts: t.first.starts, wait: !!t.first.wait } : null,
     ...(t.there ? { there: t.there } : {}), took: t.status === 'done' || t.status === 'failed' ? t.ms || 0 : 0,
     queue: (t.queue || []).filter((m) => !m.ran).map(waits), ...((t.news || []).length ? { news: t.news.map(waits) } : {}), runs: runsOf(t, l.items) }, l);
 }
 const WAITS = { guide: 'your turn', approval: 'approval', question: 'question', 'sign-in': 'sign-in', manual: 'sign-in', key: 'key', pay: 'payment', command: 'command' };
 // rows: phone-main.js's list, each with its task; pins: what's pinned in the left panel that a phone can open. → what needs the user first, then every agent by workspace, as a tree.
-function homeOf(rows, spaces, mac, projects, pins) {
+// ai: the rows of AIs to sign in to (farsign-main.js).
+function homeOf(rows, spaces, mac, projects, pins, ai) {
   const word = (r) => WAITS[r.waiting] || 'needs you';
   const needs = rows.filter((r) => r.status === 'needs' && !r.setup) // (what it had set up is there itself)
-    .map((r) => { const c = cardOf(r.task, mac); return { id: r.id, q: (c && c.q) || '', name: r.name, title: cut((c && c.title) || r.name, 160), kind: word(r), at: (r.task.ask && r.task.ask.at) || r.updated }; }).sort((a, b) => b.at - a.at);
+    .map((r) => { const c = cardOf(r.task, mac); return { id: r.id, q: (c && c.q) || '', name: r.name, title: cut((c && c.title) || r.name, 160), kind: word(r), at: (r.task.ask && r.task.ask.at) || r.updated }; }).concat(ai || []).sort((a, b) => b.at - a.at);
   const groups = spaces.map((w) => {
     const mine = rows.filter((r) => r.ws === w.id && r.agent), ids = new Set(mine.map((r) => r.id)), out = [];
-    const walk = (p, d) => { for (const r of mine.filter((x) => (ids.has(x.parent) ? x.parent : '') === p).sort((a, b) => a.n - b.n)) { out.push({ id: r.id, name: r.name, d, ...(r.project ? { pj: r.project } : {}), line: lineOf(r.task), mark: r.status === 'needs' ? 'needs' : r.status === 'running' ? 'work' : r.paused ? 'paused' : r.unseen ? 'new' : '', ...(r.paused ? { paused: r.paused } : {}) }); walk(r.id, d + 1); } };
+    const walk = (p, d) => { for (const r of mine.filter((x) => (ids.has(x.parent) ? x.parent : '') === p).sort((a, b) => a.n - b.n)) { out.push({ id: r.id, name: r.name, d, ...(r.project ? { pj: r.project } : {}), line: lineOf(r.task), mark: r.status === 'needs' || r.task.far ? 'needs' : r.status === 'running' ? 'work' : r.paused ? 'paused' : r.unseen ? 'new' : '', ...(r.paused ? { paused: r.paused } : {}) }); walk(r.id, d + 1); } };
     walk('', 0);
     const all = (projects || []).filter((x) => x.ws === w.id), at = (x) => all.indexOf(x); // (at: its place among them all)
     const pj = all.filter((x) => !x.there).map((x) => ({ id: x.id, name: x.name, at: at(x), ...(x.pylon ? { pylon: true } : {}) }));
@@ -299,6 +304,7 @@ class Phone {
 }
 
 // o: { name(), rows(), spaces(), task(id) (null: not one a phone may see), steps(id) (its steps, as they are), say(id, text, files), answer(id, a, name), asked(id, q): that question still waits, decline(id, q, name),
+//      ai: { needs(), opened(ai), code(ai, code) } (farsign-main.js),
 //      pins() (those it can open; view and bytes take one's key, a.pin, for no conversation),
 //      run: { start(id, cmd, said), stop(id, force), answer(id, q, yes), out(id, cmd, said) }, stop(id), now(id, qid), seen(id), save(name, type, data) → a path, pic(id, at, n, what, big) → data URL, view(id, a), bytes(id, a) (phone-view.js), page(id, does, a) (phone-page.js), livePage(id) (the tab it may use now), far() (site-far.js), touched(tab), signAct(id, q, act) (a button of a sign-in's card), keep(device), out(device) (it disconnected itself), off(id) (an agent off the list), pushKeys(),
 //      pylons() → { list, gone } (the user's in the cloud), pylonJoin(device, { id, room }), phonesAre(device, a) }
@@ -356,6 +362,8 @@ class Phones extends EventEmitter {
     l.handle('file', did((a) => this.file(p, a)));
     l.handle('answer', did((a) => { may(a.id); if (!['allow', 'deny', 'answer', 'skip'].includes(a.choice)) return false; return this.o.answer(String(a.id), { q: String(a.q), choice: String(a.choice), picked: (Array.isArray(a.picked) ? a.picked : []).map(String) }, p.name); }));
     l.handle('decline', did((a) => { may(a.id); return this.o.decline(String(a.id), String(a.q), p.name); }));
+    // An AI signed in to from here, on a server: its page was opened, or the code from it, which goes to its program and is kept nowhere.
+    l.handle('ai', did((a) => (a.does === 'code' ? this.o.ai.code(String(a.ai || ''), String(a.code || '').slice(0, 4000)) : this.o.ai.opened(String(a.ai || '')))));
     l.handle('stop', did((a) => { may(a.id); return this.o.stop(String(a.id)); }));
     l.handle('now', did((a) => { may(a.id); return this.o.now(String(a.id), String(a.qid)); }));
     l.handle('pic', did((a) => { may(a.id); return this.o.pic(String(a.id), String(a.at), a.n | 0, ['thing', 'answer', 'about'].includes(a.what) ? a.what : 'file', !!a.big); }));
@@ -461,7 +469,7 @@ class Phones extends EventEmitter {
   }
   sendHome(p) {
     // (past: the last card that ended; another one, and the history of Needs you has more.)
-    const h = Object.assign(homeOf(this.o.rows(), this.o.spaces(), this.o.name(), this.o.projects(), this.o.pins()), { past: this.o.pastNew() }), s = JSON.stringify(h);
+    const h = Object.assign(homeOf(this.o.rows(), this.o.spaces(), this.o.name(), this.o.projects(), this.o.pins(), this.o.ai.needs()), { past: this.o.pastNew() }), s = JSON.stringify(h);
     if (p.last.home === s) return;
     // An agent paused, or on again: its project's page, if that's the one on show, is asked for anew.
     const paused = {}, had = p.last.paused;
@@ -471,7 +479,7 @@ class Phones extends EventEmitter {
     if (had) for (const id of Object.keys(paused)) if (paused[id] !== (had[id] || '')) p.link.event('project', { id });
   }
   sendTalk(p) {
-    const t = this.o.task(p.talk);
+    const t = this.o.task(p.talk, true);
     if (!t) { p.link.event('gone', { id: p.talk }); p.talk = ''; return; }
     const { items, ...head } = talkOf(t, p.want, this.o.name(), p.last.first, p.more);
     p.more = 0;

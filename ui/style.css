@@ -50,6 +50,8 @@ body.sidehid #sideShow { display: grid; }
 /* Which Mac's Pylon is shown: nothing there, nor its line, while no other is connected. */
 .foot:not(:has(.row)) { display: none; }
 .row.macrow.ofl, .row.macrow.ofl .ico { color: var(--side-dim); }
+.row.macrow .mneed { flex: none; width: 7px; height: 7px; margin-left: auto; border-radius: 50%; background: var(--agent); }
+.row.macrow .mneed + .dn { margin-left: 0; }
 .row.macrow .dn { margin-left: auto; flex: none; color: var(--side-faint); }
 /* Connect a device. */
 #dvForm { width: 480px; }

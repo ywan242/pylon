@@ -174,7 +174,7 @@ class Products {
     const n = name.replace(/[/\\:]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^\.+/, '') || 'Version';
     let to = path.join(all, n);
     for (let k = 2; fs.existsSync(to); k++) to = path.join(all, `${n} ${k}`);
-    try { await this.P.run('/bin/cp', ['-cR', from, to], this.P.shutIn(id), { cwd: '/', timeout: 1800000 }); } catch (e) { await this.clear(id, path.relative(base, to)).catch(() => {}); throw new Error(`Its files couldn’t be copied: ${e.message}`); }
+    try { await this.P.run('/bin/cp', [...(process.platform === 'linux' ? ['-R', '--reflink=auto'] : ['-cR']), from, to], this.P.shutIn(id), { cwd: '/', timeout: 1800000 }); } catch (e) { await this.clear(id, path.relative(base, to)).catch(() => {}); throw new Error(`Its files couldn’t be copied: ${e.message}`); }
     return path.relative(base, to);
   }
   async clear(id, rel, aside) {

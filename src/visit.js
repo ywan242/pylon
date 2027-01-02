@@ -62,7 +62,8 @@ function fit(steps, room) {
   return l;
 }
 // The mark of a file from elsewhere, as a browser gives a download: macOS asks before it opens one that could do something.
-const mark = (f) => new Promise((ok, no) => execFile('/usr/bin/xattr', ['-w', 'com.apple.quarantine', `0081;${Math.floor(Date.now() / 1000).toString(16)};Pylon;`, f], (e) => (e ? no(new Error('That file couldn’t be marked as one from elsewhere, so it isn’t kept.')) : ok())));
+// Linux has no such mark, and nothing there opens a file by itself: one that came just can't be run as a program.
+const mark = (f) => (process.platform === 'linux' ? fs.promises.chmod(f, 0o600) : new Promise((ok, no) => execFile('/usr/bin/xattr', ['-w', 'com.apple.quarantine', `0081;${Math.floor(Date.now() / 1000).toString(16)};Pylon;`, f], (e) => (e ? no(new Error('That file couldn’t be marked as one from elsewhere, so it isn’t kept.')) : ok()))));
 // A name with folders in it, as a place below one; '' for one that leads out of it, or into what's hidden.
 function below(rel) {
   const l = str(rel, 1000).split('/').filter(Boolean);

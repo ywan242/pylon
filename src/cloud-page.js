@@ -1,0 +1,292 @@
+'use strict';
+// What the screens of a Pylon in the cloud show, and what their buttons do (docs/CLOUD-PYLON.md, "The screens"): the device menu,
+// ui/pages/cloud.js and the phone. What it is and can do at Cloud is cloud-pylon.js's. Here is what a person does over a while:
+// ordering it, with what stands in the way done in the browser; the AIs there signed in; the chosen workspaces moved once it's ready;
+// and everything moved back before it's removed. Only what the user pressed goes on by itself, and never at another price.
+const { money, shownName } = require('./cloud-words');
+
+const LONG = 30 * 60000; // how long something begun in the browser is waited for
+const PAGES = ['claude.ai', 'claude.com', 'anthropic.com', 'openai.com', 'chatgpt.com']; // where an AI's sign-in may be
+const AIS = ['claude', 'codex'];
+const NEXT = ['setting_up', 'starting', 'restoring']; // (on its way)
+// A sign-in page that came from another machine: only ever the AI's own.
+const mayOpen = (u) => { try { const x = new URL(u); return x.protocol === 'https:' && !x.username && !x.password && !x.port && PAGES.some((h) => x.hostname === h || x.hostname.endsWith(`.${h}`)); } catch (e) { return false; } };
+
+class CloudPage {
+  // o: { pylons: cloud-pylon.js's, account, asks: cloud-asks.js's, open(url): in the browser, copy(text), ask(home, fn, arg): asks that Pylon,
+  //   main(): the AI agents here use, tell(): something changed, side(): what the left panel shows did, polls: ms (tests),
+  //   move(cmd, arg): what carries workspaces there and back (moving-main.js, movePage) }
+  constructor(o) {
+    this.o = o; this.offers = null; this.offersAt = 0; this.offersFault = ''; this.want = null; this.said = ''; this.last = ''; // (the last one ordered here)
+    this.ais = new Map(); this.going = new Map(); this.wrong = new Map(); this.timer = null; this.was = ''; this.stepping = false;
+    this.count = new Map(); // a connection → how many agents are there
+  }
+  movable() { return this.o.move('move-able'); }
+  moves(home) { return this.o.move('moves', home); }
+  carry(home, ids, dir, keysSeen) { return ids.length ? this.o.move('move-ws', { home, ws: ids, dir, keysSeen }) : null; }
+  async lookThere(home) { const n = await this.o.move('move-there', home); this.count.set(home, n); return n; }
+  rows() { return this.o.pylons.view().list; }
+  row(id) { return this.rows().find((r) => r.id === id) || null; }
+  // What this Mac keeps about one (the sealed file, cloud-keys.js).
+  kept(id) { return this.o.pylons.of(id) || null; }
+  keep(m, x) { Object.assign(m, x); for (const k of Object.keys(x)) if (x[k] === undefined) delete m[k]; this.o.pylons.save(); }
+
+  /* ---------- What's shown ---------- */
+  // Whether Cloud offers one, and for how much. Asked at the start, and again when a page is opened an hour later.
+  async offered(now) {
+    if (this.asking || (!now && Date.now() - this.offersAt < 3600000)) return this.asking;
+    this.asking = (async () => {
+      const r = await this.o.pylons.offers().then((l) => ({ l }), (e) => ({ e }));
+      this.offersAt = r.l ? Date.now() : 0; this.offersFault = r.e ? r.e.message : '';
+      if (r.l) this.offers = r.l.map((x) => ({ offer: x.offer, rate: x.rate, tiers: (x.tiers || []).map((t) => ({ tier: t.tier, month: t.month_micros, fee: money(t.month_micros), includes: t.includes || {} })) })).filter((x) => x.tiers.length);
+    })().finally(() => { this.asking = null; this.told(); });
+    return this.asking;
+  }
+  // → { on, down, at, signedIn, main, offers, offersFault, movable, order, said, list }. No code, key or address of a sign-in is in it.
+  // order: { name, from, waits: '' (on its way), 'account', 'card', 'bill' or 'limit' (to: of how much), opened }
+  view() {
+    const v = this.o.pylons.view(), w = this.want;
+    return { on: true, down: v.down, at: v.at, signedIn: !!this.o.account.in(), main: this.main(), offers: this.offers, offersFault: this.offersFault, movable: this.movable(), said: this.said, last: this.last,
+      order: w ? { title: shownName(w.name), from: w.was || '', waits: w.waits, to: w.to ? money(w.to) : '', opened: !!w.opened } : null,
+      list: v.list.map((r) => this.more(r)) };
+  }
+  more(r) {
+    const m = this.kept(r.id) || {};
+    return { ...r, fee: money(r.month || 0), ais: this.aisOf(r), chosen: this.choice(m), moves: r.home ? this.moves(r.home) : [], there: this.count.get(r.home) || 0, leaving: m.leaving ? { left: m.left || 0, off: !!m.off } : null, wrong: this.wrong.get(r.id) || '' };
+  }
+  choice(m) { if (!(m.move || []).length) return []; const l = this.movable(); return (m.move || []).map((id) => l.find((x) => x.ws === id)).filter(Boolean); }
+  main() { const a = this.o.main(); return AIS.includes(a) ? a : 'claude'; }
+  aisOf(r) {
+    const x = this.ais.get(r.home);
+    if (!x) return null;
+    return Object.fromEntries(AIS.map((id) => [id, { ...(x[id] || {}), here: !!this.going.get(`${r.home} ${id}`) }]));
+  }
+  // For the left panel and the menu of devices. state: '' (it runs), 'setup', 'paused', 'offline' or 'back' (it waits for the key).
+  side() {
+    const w = this.want;
+    const list = this.rows().filter((r) => !['copy', 'removing'].includes(r.state)).map((r) => {
+      const x = this.more(r), state = r.state === 'needs_key' ? 'back' : r.state === 'restoring' || NEXT.includes(r.state) ? 'setup' : ['paused', 'pausing'].includes(r.state) ? 'paused' : r.health === 'down' ? 'offline' : '';
+      return { id: r.id, name: r.title, home: r.home, state, needs: state === 'back' || !!r.confirm || this.stuck(x) || (r.needs || 0) > 0 };
+    });
+    if (w && !w.was) list.push({ id: '', name: shownName(w.name), home: '', state: 'setup', needs: !!w.waits });
+    return { offer: !!(this.offers && this.offers.length), list };
+  }
+  // Its workspaces wait for the user to sign an AI in there.
+  stuck(x) { return !!x.home && x.state === 'running' && x.chosen.length > 0 && !!x.ais && !x.ais[this.main()].signedIn && !x.ais[this.main()].going; }
+  told() {
+    this.o.tell();
+    const s = JSON.stringify(this.side());
+    if (s !== this.was) { this.was = s; this.o.side(); }
+  }
+
+  /* ---------- Going on by itself ---------- */
+  // Something changed at Cloud, in the account or in a move (account-main.js). What's next, if anything.
+  changed() {
+    this.told();
+    if (this.stepping) return;
+    this.stepping = true;
+    this.steps().catch((e) => console.error('A Pylon in the cloud:', e.message)).finally(() => { this.stepping = false; this.later(); });
+  }
+  async steps() {
+    for (const r of this.rows()) {
+      const m = this.kept(r.id);
+      if (!m || !r.home || r.state !== 'running') continue;
+      if (m.leaving) { await this.leave(r, m); continue; }
+      if (!(m.move || []).length) continue;
+      await this.lookAi(r.home);
+      if (!((this.ais.get(r.home) || {})[this.main()] || {}).signedIn) continue;
+      // (Once begun it goes on by itself, also after a new start: moving-ws.js.)
+      const ids = m.move.filter((id) => this.movable().some((x) => x.ws === id));
+      this.keep(m, { move: undefined, went: [...new Set([...(m.went || []), ...ids])] });
+      this.carry(r.home, ids, 'to');
+      this.told();
+    }
+  }
+  // Asked again while there's something to wait for; otherwise Cloud's events and the user say when.
+  later() {
+    clearTimeout(this.timer);
+    const waits = this.want && this.want.waits && this.want.opened && Date.now() - this.want.opened < LONG;
+    const own = this.rows().some((r) => { const m = this.kept(r.id) || {}; return r.home && r.state === 'running' && ((m.move || []).length || m.leaving); });
+    if (!waits && !own && !this.going.size) return;
+    this.timer = setTimeout(() => this.again(), this.o.polls || (waits || this.going.size ? 3000 : 15000));
+    if (this.timer.unref) this.timer.unref();
+  }
+  async again() {
+    for (const k of [...this.going.keys()]) await this.follow(k);
+    if (this.want && this.want.waits) await this.ready();
+    this.changed();
+  }
+
+  /* ---------- Ordering ---------- */
+  freeName(from = 1) {
+    const has = (n) => this.rows().some((r) => r.name === n);
+    for (let n = from; ; n++) { const s = n === 1 ? 'pylon-cloud' : `pylon-cloud-${n}`; if (!has(s)) return { s, n }; }
+  }
+  // The user pressed the button beside the price. What it needs of them first is opened in their browser, and it goes on after that.
+  async order(x) {
+    if (this.want && this.want.busy) return {};
+    const old = x.was ? this.row(x.was) : null, o = (this.offers || []).find((y) => y.offer === x.offer), t = o && o.tiers.find((y) => y.tier === x.tier);
+    if (x.was && !old) return this.no('Its backup isn’t there any more.');
+    if (!t) return this.no('That isn’t offered now.');
+    const free = this.freeName();
+    this.want = { offer: o.offer, rate: o.rate, tier: t.tier, move: (Array.isArray(x.move) ? x.move : []).map(String), name: old ? old.name : free.s, n: free.n, from: old ? old.name : '', was: old ? old.id : '', waits: '', opened: 0 };
+    return this.go(true);
+  }
+  no(say) { this.said = say; this.told(); return { fault: { word: 'no', say, needs: null } }; }
+  async go(pressed) {
+    const w = this.want;
+    if (!w || w.busy) return {};
+    w.busy = true; this.said = ''; w.waits = ''; w.opened = 0; this.told();
+    let r;
+    try {
+      for (let i = 0; i < 20; i++) {
+        r = await this.o.pylons.act({ do: 'order', offer: w.offer, rate: w.rate, tier: w.tier, name: w.name, move: w.move, ...(w.from && { from: w.from, was: w.was }) });
+        if (!r.fault || r.fault.word !== 'name_taken' || w.from) break;
+        const f = this.freeName(w.n + 1); w.n = f.n; w.name = f.s;
+      }
+    } finally { w.busy = false; }
+    if (this.want !== w) return {};
+    if (!r.fault) { this.want = null; this.last = r.id || ''; this.told(); return { id: r.id || '' }; }
+    const { word, say } = r.fault, l = (r.fault.needs || {}).limit || {}, missing = Number((r.fault.needs || {}).missing_micros ?? l.missing_micros);
+    const waits = { signed_out: 'account', no_card: 'card', card_failed: 'bill' }[word] || (word === 'limit_reached' && missing > 0 && (!l.jkt || l.jkt === (this.o.account.key() || {}).jkt) ? 'limit' : '');
+    if (!waits) {
+      this.want = null;
+      if (word === 'rate_changed') { await this.offered(true); return this.no('The price changed. It’s the new one now.'); }
+      return this.no(say);
+    }
+    Object.assign(w, { waits, to: waits === 'limit' ? Number(l.limit_micros) + missing : 0, agent: l.agent || '' });
+    if (pressed) await this.openIt(); else this.told();
+    return {};
+  }
+  async openIt() {
+    const w = this.want;
+    if (!w || !w.waits) return {};
+    try {
+      if (w.waits === 'account') await this.o.account.begin();
+      else if (w.waits === 'limit') { const p = await this.o.asks.setLimit(w.agent, w.to); if (p.page) await this.o.asks.open(p); } else await this.o.asks.open(await this.o.asks.cardPage());
+      w.opened = Date.now();
+    } catch (e) { this.said = e.message; }
+    this.told(); this.later();
+    return {};
+  }
+  // Did they do it?
+  async ready() {
+    const w = this.want, { asks, account } = this.o;
+    let ok = false;
+    try {
+      if (w.waits === 'account') ok = !!account.in();
+      else if (w.waits === 'limit') ok = await asks.allowed(w.agent, w.to);
+      else { const b = await asks.bills(); ok = !!b.card && (w.waits === 'card' || b.state === 'fine'); }
+    } catch (e) { return; } // (again in a moment)
+    if (ok && this.want === w && w.opened && Date.now() - w.opened < LONG) await this.go(true);
+  }
+  cancel() { const w = this.want; if (w && w.waits === 'account') this.o.account.cancel(); if (w && !w.busy) this.want = null; this.said = ''; this.told(); return {}; }
+
+  /* ---------- The AIs there ---------- */
+  async lookAi(home) {
+    try {
+      const r = await this.o.ask(home, 'ai', { do: 'look' });
+      this.ais.set(home, r && r.takes === true && r.ais ? Object.fromEntries(AIS.map((id) => [id, plain(r.ais[id])])) : { old: true });
+    } catch (e) { if (!this.ais.has(home)) this.ais.set(home, { off: true }); }
+    this.told();
+  }
+  // Begins there, and its page opens here as soon as there is one. A code to type there is put on the clipboard.
+  async signIn(r, ai) {
+    const k = `${r.home} ${ai}`;
+    await this.o.ask(r.home, 'ai', { do: 'start', id: ai });
+    this.going.set(k, { home: r.home, ai, at: Date.now(), opened: false });
+    await this.follow(k);
+    this.later();
+    return {};
+  }
+  async follow(k) {
+    const g = this.going.get(k);
+    if (!g) return;
+    try {
+      if (!g.opened) await this.openPage(g);
+      await this.lookAi(g.home);
+      const x = (this.ais.get(g.home) || {})[g.ai] || {};
+      if (x.signedIn || (!x.going && g.opened) || (!x.going && x.said) || Date.now() - g.at > LONG) this.going.delete(k);
+    } catch (e) { if (Date.now() - g.at > LONG) this.going.delete(k); }
+    this.told();
+  }
+  async openPage(g) {
+    const p = await this.o.ask(g.home, 'ai', { do: 'page', id: g.ai });
+    if (!p || !p.url) return false;
+    if (!mayOpen(p.url)) { this.going.delete(`${g.home} ${g.ai}`); throw new Error('That isn’t the AI’s own page, so Pylon didn’t open it.'); }
+    if (/^[A-Z0-9-]{4,20}$/.test(String(p.type || ''))) this.o.copy(p.type);
+    await this.o.open(p.url);
+    g.opened = true;
+    return true;
+  }
+  async ai(x) {
+    const r = this.row(String(x.id || '')), ai = String(x.ai || '');
+    if (!r || !r.home) return this.no('This Mac isn’t connected with it.');
+    if (x.what === 'look') { await this.lookAi(r.home); return {}; }
+    if (!AIS.includes(ai)) return {};
+    try {
+      if (x.what === 'start') return await this.signIn(r, ai);
+      if (x.what === 'again') { const k = `${r.home} ${ai}`, g = this.going.get(k) || { home: r.home, ai, at: Date.now() }; this.going.set(k, g); if (!await this.openPage(g)) return await this.signIn(r, ai); }
+      if (x.what === 'code') { await this.o.ask(r.home, 'ai', { do: 'code', id: ai, code: String(x.code || '') }); await this.lookAi(r.home); this.later(); }
+      if (x.what === 'cancel') { this.going.delete(`${r.home} ${ai}`); await this.o.ask(r.home, 'ai', { do: 'cancel', id: ai }); await this.lookAi(r.home); }
+    } catch (e) { return { fault: { word: 'not_reached', say: x.what === 'code' ? 'The code didn’t get there. Try again.' : e.message, needs: null } }; } // (never words that came with the code)
+    return {};
+  }
+
+  both(home) { this.lookAi(home); this.lookThere(home).then(() => this.told(), () => {}); }
+
+  /* ---------- Removing ---------- */
+  // Its agents come back first. Only once none is there is it removed, and its last backup is kept a while.
+  async remove(x) {
+    const r = this.row(String(x.id || '')), m = r && this.kept(r.id);
+    if (!r) return this.no('It isn’t there any more.');
+    this.wrong.delete(r.id);
+    if (m && r.home && r.state === 'running' && x.keep === true && !x.now) {
+      const here = this.movable().map((w) => w.ws), ids = [...new Set([...(m.went || []), ...this.moves(r.home).map((w) => w.ws)])].filter((id) => here.includes(id));
+      this.keep(m, { leaving: Date.now(), move: undefined, left: undefined, off: undefined });
+      this.carry(r.home, ids, 'back');
+      this.changed();
+      return {};
+    }
+    if (m) this.keep(m, { leaving: undefined, left: undefined, off: undefined });
+    return this.o.pylons.act({ do: 'remove', name: r.name, keep: x.keep });
+  }
+  // left: agents of workspaces that are only there, which can't come along: the user says whether it goes all the same (now).
+  async leave(r, m) {
+    const on = this.moves(r.home).filter((y) => y.dir === 'back');
+    if (on.some((y) => y.state === 'on')) return;
+    const no = on.find((y) => y.state === 'off' && y.err);
+    if (no) { this.keep(m, { leaving: undefined }); this.wrong.set(r.id, 'Not everything came back, so it wasn’t removed.'); this.told(); return; }
+    // Asked of it itself: what's only known here isn't enough to remove it by.
+    try { await this.o.ask(r.home, 'ai', { do: 'look' }); } catch (e) { if (!m.off) this.keep(m, { off: true }); this.told(); return; }
+    const n = await this.lookThere(r.home);
+    if (!m.leaving) return; // (stopped meanwhile)
+    if (n > 0) { this.keep(m, { left: n, off: undefined }); this.told(); return; }
+    this.keep(m, { leaving: undefined, left: undefined, off: undefined });
+    const a = await this.o.pylons.act({ do: 'remove', name: r.name, keep: true });
+    if (a.fault) this.wrong.set(r.id, a.fault.say);
+    this.told();
+  }
+  stay(x) { const m = this.kept(String(x.id || '')); if (m && m.leaving) { this.keep(m, { leaving: undefined, left: undefined, off: undefined }); this.o.move('move-stop', { home: this.row(x.id).home }); } this.told(); return {}; }
+
+  /* ---------- What a button does ---------- */
+  // → its answer, or { fault: { word, say, needs } }. What isn't here is cloud-pylon.js's act, by the thing's id. No agent can call it (operate.js).
+  async act(a) {
+    const x = a || {};
+    switch (x.do) {
+      case 'look': this.offered().catch(() => {}); if (this.o.account.in()) this.o.pylons.look(); for (const r of this.rows()) if (r.home && (!x.id || x.id === r.id) && r.state === 'running') this.both(r.home); return {};
+      case 'order': return this.order(x);
+      case 'open-again': return this.openIt();
+      case 'cancel': return this.cancel();
+      case 'ai': return this.ai(x);
+      case 'remove': return this.remove(x);
+      case 'stay': return this.stay(x);
+      case 'move': { const r = this.row(String(x.id || '')); if (r && r.home) this.carry(r.home, [String(x.ws)], x.dir === 'back' ? 'back' : 'to', x.keysSeen === true); this.told(); return {}; }
+      default: { const r = this.row(String(x.id || '')); if (!r) return { fault: { word: 'not_found', say: 'It isn’t there any more.', needs: null } }; return this.o.pylons.act({ ...x, name: r.name, id: r.id }); }
+    }
+  }
+}
+// What another machine said of an AI: only what's shown, and no more of it.
+const plain = (x) => { const y = x || {}, s = (v) => String(v || '').slice(0, 300); return { signedIn: y.signedIn === true, installed: y.installed === true, going: y.going === true, way: y.way === 'type' ? 'type' : 'paste', page: y.page === true, checking: y.checking === true, note: s(y.note), said: s(y.said) }; };
+
+module.exports = { CloudPage, mayOpen };

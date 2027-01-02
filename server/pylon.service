@@ -13,7 +13,8 @@ Environment=PYLON_SERVER=/opt/pylon DISPLAY=:90 XAUTHORITY=/run/pylon-screen/aut
 Environment=PATH=/home/pylon/.local/bin:/home/pylon/.npm-global/bin:/usr/local/bin:/usr/bin:/bin
 LoadCredentialEncrypted=vault-key
 ExecStartPre=+/usr/local/sbin/pylon-root start
-ExecStart=/opt/pylon/current/node_modules/electron/dist/electron /opt/pylon/current
+# (Its unseen screen is as sharp as a laptop's: websites are looked at from one, docs/SERVER-SETUP.md.)
+ExecStart=/opt/pylon/current/node_modules/electron/dist/electron --force-device-scale-factor=2 /opt/pylon/current
 ExecStartPost=+/usr/local/sbin/pylon-root started
 Restart=always
 RestartSec=1

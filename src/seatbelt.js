@@ -46,4 +46,4 @@ const wrapHelper = (cmd, args, rules) => (!available() || !rules ? [cmd, args] :
 
 // On Linux, one made with bubblewrap (bubble.js). Here a Mac's own: always there, so there's nothing to say about it (why).
 const none = () => '';
-module.exports = process.platform === 'linux' ? require('./bubble') : { wrap, wrapHelper, profile, available, EXEC, why: none, claudeWhy: none, forClaude: (s) => s };
+module.exports = process.platform === 'linux' ? require('./bubble') : { wrap, wrapHelper, profile, available, EXEC, why: none, claudeWhy: none, forClaude: (s) => s, denyClaude: () => [], forCodex: () => null };

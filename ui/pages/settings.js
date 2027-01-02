@@ -61,15 +61,28 @@ const AIS = ['claude', 'codex', 'antigravity'];
 function acct(id) {
   const a = (S.status || {})[id], L = S.login[id], inst = (S.setup || []).find((t) => t.id === id) || {};
   if (!a) return { at: '' };
+  if (a.no) return { at: 'no', words: a.no };
   if (a.found && a.auth.signedIn) return { at: 'connected' };
   if (!a.found && (inst.state === 'installing' || inst.state === 'waiting')) return { at: 'installing', words: 'Installing…', text: inst.message };
   if (L && L.state === 'starting') return a.found ? { at: 'opening', words: 'Opening sign-in…' } : { at: 'installing', words: 'Installing…' };
   if (L && L.state === 'done-ok') return { at: 'connected' };
+  const far = L && L.state === 'waiting' && L.way ? L : a.signingIn && a.signingIn.way ? a.signingIn : null;
+  if (far) return farAcct(id, far);
   if (a.signingIn || (L && L.state === 'waiting')) return { at: 'waiting', words: 'Signing in…', text: 'Finish signing in in your browser', note: L && L.note };
+  if (!L && a.said) return { at: 'failed', text: a.said }; // (cut off by a restart)
+  if (S.server && L && L.state === 'failed' && a.found) return { at: 'failed', text: L.message };
   const said = L && L.state === 'failed' ? L.message : !a.found && inst.state === 'failed' ? inst.message : '';
   if (said) return { at: 'failed', text: `Couldn’t ${a.found ? 'sign in' : 'install'}. ${navigator.onLine ? said : 'This Mac is offline.'}` };
   return { at: 'none' };
 }
+// On a server (src/signin-far.js) its page is on this device, so a code goes from it to here (paste), or from here to it (type).
+function farAcct(id, w) {
+  if (!w.url) return { at: 'opening', words: 'Opening sign-in…' };
+  return { at: 'waiting', far: w, note: w.note, text: w.way === 'type' ? `Type this code on ${AI_NAME[id]}’s page.` : `Sign in on ${AI_NAME[id]}’s page. Then paste the code it shows here.` };
+}
+const farRow = (id, w) => (w.way === 'type'
+  ? `<div class="coderow"><code>${esc(w.type)}</code>${btn('Copy code and open the page', 'login-tab', { id }, 'primary small')}</div><p class="codenote">The code works for 15 minutes. If the page refuses it, turn on device code login in ${AI_NAME[id]}’s security settings.</p>`
+  : `<div class="coderow"><input class="ui-field" id="code-${id}" aria-label="Code" placeholder="Code" autocomplete="off" spellcheck="false">${btn('Continue', 'login-code', { id }, 'primary small')}</div>`);
 const on = (id) => acct(id).at === 'connected';
 const onWay = (id) => ['installing', 'opening', 'waiting'].includes(acct(id).at);
 // A connected one: how much of its plan is used (limits.js), or just that it's connected.
@@ -86,19 +99,21 @@ function renderUsed() {
 function aiRow(id) {
   const x = acct(id), name = AI_NAME[id];
   // Claude's page can show a code to bring back; the other two always come back by themselves.
-  const coding = id === 'claude' && x.at === 'waiting' && S.coding;
+  const coding = id === 'claude' && x.at === 'waiting' && S.coding && !x.far;
   const r = x.at === 'connected' ? aiUsed(id)
+    : x.far ? (x.far.way === 'paste' ? btn('Open the page again', 'login-tab', { id }, 'small quiet') : '') + btn('Cancel', 'login-cancel', { id }, 'small quiet')
     : x.at === 'waiting' ? (id === 'claude' && !coding ? btn('Paste code', 'login-paste', {}, 'small quiet') : '') + btn('Open again', 'login-tab', { id }, 'small quiet') + btn('Cancel', 'login-cancel', { id }, 'small quiet')
       : x.at === 'none' || x.at === 'failed' ? `<button class="ui-button sm" data-act="connect" data-id="${id}" aria-label="${x.at === 'none' ? 'Connect' : 'Try again:'} ${name}">${x.at === 'none' ? 'Connect' : 'Try again'}</button>`
         : word(x.words || '…');
   // The one agents think with, missing: they wait for it.
   const waits = x.at === 'none' && id === S.s.agent && !WELCOME;
   return `<div class="row ai" data-ai="${id}">${mark(id)}<div class="l"><div class="t">${name}</div>${x.text ? `<div class="d">${esc(x.text)}</div>` : waits ? '<div class="d waits"><span class="ui-dot agent"></span>Agents wait until it’s connected.</div>' : ''}${x.note ? `<div class="d bad">${esc(x.note)}</div>` : ''}</div><div class="r">${r}</div></div>`
-    + (coding ? `<div class="coderow"><input class="ui-field" id="code-claude" aria-label="Code" placeholder="Code from the page" autocomplete="off" spellcheck="false">${btn('Continue', 'login-code', { id }, 'small')}</div>` : '');
+    + (coding ? `<div class="coderow"><input class="ui-field" id="code-claude" aria-label="Code" placeholder="Code from the page" autocomplete="off" spellcheck="false">${btn('Continue', 'login-code', { id }, 'small')}</div>` : x.far ? farRow(id, x.far) : '');
 }
 
 // A job's account isn't connected: what it needs, and Connect right there (which of them, when more than one will do).
-function needs(ids, job) {
+function needs(all, job) {
+  const ids = all.filter((id) => acct(id).at !== 'no');
   const going = ids.find(onWay);
   if (going) return word(`Connecting ${AI_NAME[going]}…`);
   const names = ids.map((id) => AI_NAME[id]), said = names.length > 1 ? names.slice(0, -1).join(', ') + ' or ' + names[names.length - 1] : names[0];
@@ -256,9 +271,9 @@ if (WELCOME) { document.body.classList.add('welcome'); $('welcome').hidden = fal
 function renderWelcome() {
   if (!S.s) return;
   const st = S.status, ready = !!st && AIS.some(on);
-  $('welcome').innerHTML = `<div class="ob">${S.icon ? `<span class="ic">${S.icon}</span>` : '<span class="ic"></span>'}<h1>Welcome to Pylon</h1><p class="lead">Agents that work on this Mac for you.</p>`
+  $('welcome').innerHTML = `<div class="ob">${S.icon ? `<span class="ic">${S.icon}</span>` : '<span class="ic"></span>'}<h1>Welcome to Pylon</h1><p class="lead">Agents that work ${S.server ? 'on your server' : 'on this Mac for you'}.</p>`
     + youFirst() + head('Connect your AI') + `<div class="group">${st ? AIS.map(aiRow).join('') : '<div class="empty">Checking…</div>'}</div>`
-    + head('This Mac') + '<div class="group">' + row('Keep it awake while plugged in', '', toggle('keepAwake', S.s.keepAwake)) + usageRow() + '</div>'
+    + (S.server ? '' : head('This Mac') + '<div class="group">' + row('Keep it awake while plugged in', '', toggle('keepAwake', S.s.keepAwake)) + usageRow() + '</div>')
     + `<div class="go">${ready ? btn('Start', 'welcome-start', {}, 'primary') : ''}</div></div>`;
   acctDrawn();
 }
@@ -631,7 +646,7 @@ document.addEventListener('click', async (e) => {
     case 'usage-see': usageSee(); break;
     case 'usage-set': usageSet().catch(() => {}); break;
     case 'welcome-start': b.disabled = true; try { await call('welcome-start'); } catch (err) { b.disabled = false; } break;
-    case 'connect-one': ui.menu(b, (d.job === 'pictures' ? ['codex', 'antigravity'] : AIS).map((id) => ({ label: AI_NAME[id], icon: mark(id), run: () => connect(id, d.job) }))); break;
+    case 'connect-one': ui.menu(b, (d.job === 'pictures' ? ['codex', 'antigravity'] : AIS).filter((id) => acct(id).at !== 'no').map((id) => ({ label: AI_NAME[id], icon: mark(id), run: () => connect(id, d.job) }))); break;
     case 'connect': connect(d.id, d.job); break;
     case 'pick': PICK[d.pick](); break;
     case 'login-paste': S.coding = true; renderAgents(); $('code-claude').focus(); break;
@@ -708,7 +723,7 @@ async function connect(id, job) {
   try {
     const r = await call('ai-connect', id), now = S.login[id] || {};
     if (!r.ok) S.login[id] = { state: 'failed', message: r.message || (S.status[id].found ? 'Try again.' : 'It didn’t install.') };
-    else if (now.state === 'starting') S.login[id] = r.signedIn ? null : { state: 'waiting' };
+    else if (now.state === 'starting') S.login[id] = r.signedIn ? null : { state: 'waiting', way: r.way, url: r.url, type: r.type };
   } catch (err) { S.login[id] = { state: 'failed', message: String(err.message || err) }; }
   await loadStatus();
 }
@@ -829,7 +844,7 @@ api.on('pyl', (st) => {
 });
 api.on('focus', (f) => { if (f && f.section) goTo(f.section); });
 api.on('login', (m) => {
-  if (m.state === 'waiting') S.login[m.id] = { state: 'waiting', url: m.url, note: m.note || '' };
+  if (m.state === 'waiting') S.login[m.id] = { state: 'waiting', url: m.url, note: m.note || '', way: m.way, type: m.type };
   else if (m.state === 'done' && S.status) S.status[m.id].signingIn = null; // (the next status says so too, a moment later)
   if (m.state === 'done' && m.cancelled && S.agentWants === m.id) S.agentWants = '';
   if (m.state === 'done') S.login[m.id] = m.ok ? { state: 'done-ok' } : m.cancelled ? null : { state: 'failed', message: m.message };
@@ -840,7 +855,7 @@ api.on('login', (m) => {
 $('devFold').addEventListener('toggle', () => { $('devNote').hidden = $('devFold').open; });
 (async () => {
   const g = await call('settings-get');
-  S.kinds = g.kinds;
+  S.kinds = g.kinds; S.server = g.server;
   prefs(await call('prefs'));
   took(g.settings); loadYou().catch(() => {}); loadAcct().catch(() => {}); loadUsage().catch(() => {});
   if (!WELCOME) loadLogin().catch(() => {});

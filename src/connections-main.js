@@ -6,6 +6,7 @@ const { PARTITION } = require('./tabs');
 const { session, app } = require('electron');
 const { execFile } = require('child_process');
 const AS = require('./assistant');
+const { hang: HANG } = require('./terminal');
 const SCR = require('./screens');
 const KEYSITE = require('./key-site');
 const { titleOf } = require('./settingup');
@@ -250,7 +251,7 @@ function removeConn(id, keep, by, slip) {
 // connection's, one that gets the same name.
 async function endSsh(c) {
   const tm = terms.get(c.id);
-  if (tm && tm.proc) tm.proc.kill('SIGHUP');
+  if (tm && tm.proc) tm.proc.kill(HANG);
   await new Promise((r) => execFile('/usr/bin/ssh', ['-S', pylon.sockOf(c), '-O', 'exit', pylon.target(c)], { timeout: 8000 }, () => r()));
 }
 // A key no connection uses any more goes from the vault; one another still uses stays.
@@ -357,7 +358,7 @@ async function serverGoesOn(id, what) {
   const r = await checkSsh(conns.get(id)), c = conns.get(id), tm = terms.get(id), proc = tm && tm.proc;
   // Its terminal still asks, from before it was given: begun again, with it.
   if (c && r.result === 'ok' && proc && !(await pylon.sessionOpen(c)) && tm.proc === proc) { // (still that one: given twice at once, the other may have begun it again)
-    await new Promise((done) => { const t = setTimeout(done, 3000); proc.once('exit', () => { clearTimeout(t); done(); }); proc.kill('SIGHUP'); });
+    await new Promise((done) => { const t = setTimeout(done, 3000); proc.once('exit', () => { clearTimeout(t); done(); }); proc.kill(HANG); });
     await sshConnect(c);
   }
   if (c && ['ok', 'passphrase'].includes(r.result) && settingUp.stateOf(c) === 'stopped') setUpMore(c, `${what} Carry on setting it up.`);

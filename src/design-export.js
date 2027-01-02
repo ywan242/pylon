@@ -37,6 +37,8 @@ async function load(html, b, csp) {
     webPreferences: { sandbox: true, partition: 'pyl-design-render' } });
   try {
     await loadHtml(w, csp(html));
+    // On a server a window that isn't shown never draws, and its picture never comes. Nobody sees the screen there.
+    if (process.platform === 'linux') w.showInactive();
     if (wide) { w.webContents.debugger.attach('1.3'); await w.webContents.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { width: b.w, height: vh, deviceScaleFactor: 1, mobile: false }); }
   } catch (e) { w.destroy(); throw e; }
   await w.webContents.insertCSS('::-webkit-scrollbar { display: none; } html, body { scroll-behavior: auto !important; }');

@@ -18,8 +18,10 @@ const SHARE = require('./shared');
 const { small } = require('./small');
 const { safely } = require('./typed-secret');
 const NEEDS = require('./needs');
+const MOVING = require('./moving');
 const { News } = require('./news');
 const { file } = require('./ground');
+const { picture } = require('./convert');
 // Handed in (main.js, give):
 //   agents-main: offMay AGENTS
 //   ai-main: aiOf
@@ -350,10 +352,10 @@ async function askShow(c, pics) {
   const t = c.task && conns.task(c.task), out = { pics: [], things: [], files: [] };
   if (!t) return out;
   const no = (m) => Object.assign(new Error(`${m} The user wasn't asked.`), { code: 64 });
-  // (An iPhone's HEIC, a WebP or a GIF: made a PNG first, by the Mac's own sips.)
+  // (An iPhone's HEIC, a WebP or a GIF: made a PNG first.)
   const keep = (f) => keptFrom(f.name, Buffer.from(f.data, 'base64'), async (from, dir) => {
     const png = path.join(dir, 'as.png');
-    await new Promise((res) => require('child_process').execFile('/usr/bin/sips', ['-s', 'format', 'png', from, '--out', png], { timeout: 30000 }, () => res()));
+    await new Promise((res) => require('child_process').execFile(...picture(from, png, { kind: 'png' }), { timeout: 30000 }, () => res()));
     return fs.existsSync(png) ? THINGS.keep(png, String(f.name).slice(0, 120)) : null;
   });
   for (const f of pics) { const x = await keep(f); if (!x) throw no(`${f.name} can't be read as a picture: make it a PNG or a JPEG.`); out.pics.push(x.pic); }
@@ -401,6 +403,7 @@ function copyIn(task, from) {
 // given with it ({ name, paused, done }: src/project-jobs.js); what its sender is told of that is put in its words.
 async function messageTask(fromTask, task, text, sent, attach, chosen, hand, named = {}) {
   if (task.there) throw Object.assign(new Error(`${taskName(task)} works on ${thereFrom(task)}’s Mac, for the user: its answer would come to them, not to you. Nothing was sent.`), { code: 1 });
+  if ((conns.task(task.id) || {}).away) throw Object.assign(new Error(`${MOVING.awayWords(conns.task(task.id))} Nothing was sent.`), { code: 1 });
   const from = fromOf(fromTask);
   let ws = wsOfTask(fromTask);
   const reply = !!fromTask.assistant && AS.isReply((conns.task(fromTask.id) || fromTask).steps, task.id, fromTask.reach);
@@ -735,6 +738,7 @@ function thingsNow(task) {
 function replyTask(task, text, files, more) {
   files = files || [];
   if (task.there) { if (task.archived) throw new Error(`${thereFrom(task)} doesn’t share this with you any more.`); return visits.say(task, text, files, more && more.on); }
+  if ((conns.task(task.id) || {}).away) throw new Error(`${MOVING.awayWords(conns.task(task.id))} Write to it there.`);
   const who = (more && more.who) || null;
   if (offMay(task.id)) AGENTS.restore(task, '', null, true).catch((e) => console.error('Back in the list:', e.message)); // (done by the next line: nothing in it waits)
   if (!who) userWrote(task);

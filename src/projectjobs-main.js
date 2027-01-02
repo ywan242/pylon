@@ -118,6 +118,17 @@ function jobsTold(id) {
   if (t) conns.updateTask(id, { jobsTold: Object.assign({}, t.jobsTold, { [n.who]: n.names }) });
 }
 
+// A project that goes to another Pylon, or comes back (src/moving-main.js): its jobs, each as it was last.
+const jobsOut = (id) => (J ? JSON.parse(JSON.stringify(J.of(id))) : []);
+function jobsIn(id, l) {
+  for (const j of l) {
+    if (!j || j.project !== id || !Array.isArray(j.msgs)) continue;
+    const i = J.items.findIndex((x) => x.id === j.id);
+    if (i < 0) J.items.push(j); else if (J.items[i].project === id && j.msgs.length > J.items[i].msgs.length) J.items[i] = j;
+  }
+  J.now_();
+}
+
 /* ---------- pyl agents jobs ---------- */
 const STATE = { needs: 'waits for the user', working: 'working', open: 'open', paused: 'paused until the user says go', done: 'done' };
 const long = (ms) => { const m = Math.round(ms / 60000); return m < 1 ? '' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`; };
@@ -173,4 +184,4 @@ function jobsCmd(argv, ctx) {
 }
 
 module.exports = { take,
-  makeJobs, projectJobs, projectJob, jobsCmd };
+  makeJobs, jobsOut, jobsIn, projectJobs, projectJob, jobsCmd };

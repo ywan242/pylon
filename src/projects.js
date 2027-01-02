@@ -55,7 +55,7 @@ class Projects {
   get(id) { return this.items.find((x) => x.id === id) || null; }
   // Those in use, of one workspace or all, oldest first: a project stays where it is in the list.
   live(ws) { return this.items.filter((x) => !x.archived && (!ws || x.ws === ws)); }
-  gone() { return this.items.filter((x) => x.archived); }
+  gone() { return this.items.filter((x) => x.archived && !x.arriving); }
   named(name, ws, not) { const k = String(name || '').trim().toLowerCase(); return this.live(ws).find((x) => x.name.toLowerCase() === k && x.id !== not) || null; }
   dir(id) { const p = this.get(id); if (!p) throw new Error('That project isn’t there any more.'); return path.join(this.o.wsDir(p.ws), 'Projects', p.dir); }
   add(ws, name) {
@@ -67,6 +67,28 @@ class Projects {
     try { this.make(p.id); } catch (e) { this.items.pop(); throw e; }
     this.save_();
     return p;
+  }
+  // One that comes from another Pylon (src/moving-main.js), under its own id: off the list until all of it is here (landed).
+  take(id, ws, name) {
+    if (this.get(id)) return this.get(id);
+    if (!/^p[0-9a-f]{8}$/.test(id)) throw new Error('Not a project.');
+    let n = cleanName(name) || 'Project';
+    for (let k = 2, was = n; this.named(n, ws); k++) n = `${was} ${k}`;
+    const base = path.join(this.o.wsDir(ws), 'Projects');
+    let dir = n;
+    for (let k = 2; fs.existsSync(path.join(base, dir)); k++) dir = `${n} ${k}`;
+    this.items.push({ id, ws, name: n, dir, created: Date.now(), archived: Date.now(), arriving: true });
+    this.make(id); this.save_();
+    return this.get(id);
+  }
+  landed(id) { const p = this.get(id); if (!p || !(p.arriving || p.archived)) return; delete p.arriving; this.restore(id); this.seen.delete(id); this.o.changed(id, 'versions'); }
+  // It won't come after all: nothing of it was in use.
+  untake(id) {
+    const p = this.get(id);
+    if (!p || !p.arriving) return;
+    for (const d of [this.code(id), this.res(id), path.join(this.dir(id), 'Tools'), this.dir(id)]) { try { fs.rmdirSync(d); } catch (e) { /* something's in it: it stays */ } }
+    fs.rmSync(this.gitDir(id), { recursive: true, force: true });
+    this.items = this.items.filter((x) => x !== p); this.save_();
   }
   fresh(name, ws, not) {
     const n = cleanName(name);
@@ -401,7 +423,7 @@ class Projects {
       if (fs.existsSync(at.work)) { c.dir = `${c.dir} ${Date.now().toString(36)}`; at.work = this.copyDir(id, task); } // (one Pylon knows nothing of any more: left as it is)
       // Cloned (cp -c): at once, and taking no room until something changes, so what's installed or built comes too.
       // Not a repository of the project's own: two of those would go their own ways.
-      await this.run('/bin/sh', ['-c', 'mkdir "$1" || exit 1; for f in .* *; do case "$f" in .|..|.git|.DS_Store) continue;; esac; { [ -e "$f" ] || [ -L "$f" ]; } && cp -cRp "$f" "$1/"; done; exit 0', 'copy', at.work], this.shutIn(id), { cwd: this.code(id), timeout: 1800000 });
+      await this.run('/bin/sh', ['-c', 'mkdir "$1" || exit 1; for f in .* *; do case "$f" in .|..|.git|.DS_Store) continue;; esac; { [ -e "$f" ] || [ -L "$f" ]; } && cp ' + (process.platform === 'darwin' ? '-cRp' : '-Rp --reflink=auto') + ' "$f" "$1/"; done; exit 0', 'copy', at.work], this.shutIn(id), { cwd: this.code(id), timeout: 1800000 });
       fs.mkdirSync(path.dirname(at.index), { recursive: true });
       fs.copyFileSync(path.join(this.gitDir(id), 'index'), at.index);
       const lost = (await this.git(id, ['ls-files', '-z', '-d'], undefined, at)).split('\0').filter(Boolean); // (a disk that's full: it would say all that was deleted)

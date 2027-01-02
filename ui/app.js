@@ -68,6 +68,7 @@ const MI = {
   plug: '<path d="M5.5 2v3M10.5 2v3M3 5h10v2a5 5 0 0 1-10 0zM8 12v2"/>',
   memo: '<path d="M5 2h4.5L13 5.5V12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM6 8h4M6 10.5h4"/>',
   box: '<path d="M8 2.2l5 2.9v5.8l-5 2.9-5-2.9V5.1zM3 5.1l5 2.9 5-2.9M8 8v5.8"/>',
+  cloud: '<path d="M4.5 12.5h7a2.6 2.6 0 0 0 .4-5.2 4 4 0 0 0-7.7-.6 2.95 2.95 0 0 0 .3 5.8z"/>',
   pylon: '<path d="M8 1.7 3.1 8 8 14.3 12.9 8z"/><path d="M3.1 8 8 9.8 12.9 8"/>', // Pylon's own mark: the project whose agents change it
   chat: '<path d="M4 2.5h8a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H7.5L4.5 14v-2.5H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2z"/>',
   agent: '<circle cx="8" cy="4.5" r="2.5"/><path d="M3 14a5 4.5 0 0 1 10 0"/>',
@@ -894,11 +895,16 @@ function endEdit() {
 // The Mac whose Pylon this is can't be reached (src/there.js): { name, since, task (shown meanwhile, when another was clicked) }.
 let OFF = null;
 api.on('off', (d) => { const was = OFF; OFF = d && d.name ? d : null; if (S && (was || OFF)) renderSide(); });
+// It's shown from another Mac (src/there.js, place): { cloud: how it's called there when it's the user's own in the cloud, needs: something
+// on another Pylon of theirs waits for them }
+let PLACE = null;
+api.on('place', (p) => { PLACE = p || null; if (S) renderSide(); });
 function macRow() {
   const d = S.devices;
   if (!d) return '';
-  if (!d.on && !d.homes.length) return '';
-  return `<button class="row macrow${OFF ? ' ofl' : ''}" id="macRow" aria-haspopup="menu" title="Which Mac’s Pylon is shown"><span class="ico"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MI.mac}</svg></span><span class="name">${esc(d.on ? d.mac : 'This Mac')}${OFF ? ', offline' : ''}</span><svg class="dn" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6.2L8 3.2l3 3M5 9.8l3 3 3-3"/></svg></button>`;
+  const c = d.cloud || { offer: false, list: [] }, cloud = (PLACE && PLACE.cloud) || '', needs = PLACE ? PLACE.needs : !d.on && (d.homes.some((h) => h.needs) || c.list.some((x) => x.needs));
+  if (!d.on && !d.homes.length && !c.offer && !c.list.length) return '';
+  return `<button class="row macrow${OFF ? ' ofl' : ''}" id="macRow" aria-haspopup="menu" title="Which Mac’s Pylon is shown"><span class="ico"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${cloud ? MI.cloud : MI.mac}</svg></span><span class="name">${esc(cloud || (d.on ? d.mac : 'This Mac'))}${OFF ? ', offline' : ''}</span>${needs ? '<i class="mneed" title="Something on another Pylon needs you"></i>' : ''}<svg class="dn" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6.2L8 3.2l3 3M5 9.8l3 3 3-3"/></svg></button>`;
 }
 
 function render() {

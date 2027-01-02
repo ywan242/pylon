@@ -20,6 +20,8 @@ class SignIn extends EventEmitter {
   }
 
   get busy() { return !!this.proc; }
+  now() { return this.busy ? { url: this.url } : null; }
+  quit() { this.cancel(); }
 
   async start() {
     if (this.proc) return { ok: true, url: this.url };

@@ -139,16 +139,20 @@ function commands(o) {
         r = await go(more).catch((e) => { if (e.word !== 'no_key') throw e; throw new Refused('no_copy', `${name} wasn’t removed: none of the user’s devices has a key to its backups, so nobody could open a copy. Their Mac gets one once it’s connected with it. Or ask the user; then pyl cloud remove ${name} --copy none removes it with nothing kept.`); });
       } else {
         if (!asks.can(ctx)) throw new Refused('not_yet', 'Only the user can say that nothing new is kept, on a card in a conversation.');
+        let gone = false;
         const b = ((x.machine || {}).backup || {}).last, how = await asks.stands(ctx, { what: `remove ${x.id} ${opt.copy}`, still: true, said: `Removed ${name}`, done: `You removed ${name}`,
           view: () => ({ title: keep ? `Remove ${name} without a new backup?` : `Remove ${name} and keep nothing?`, detail: keep ? `What changed since the last backup${b ? ` (${day(b)})` : ''} is lost.` : 'Everything in it goes, its backups too. It can’t be brought back.', label: 'Remove it' }),
-          open: async () => { r = await go(); }, ready: () => !!r });
+          // (By its name: another may have it, when the card was open long.)
+          open: async () => { const now = await show(name).catch((e) => { if (e.word === 'not_found') return {}; throw e; }); gone = now.id !== x.id || now.state === 'copy'; if (gone) throw new Refused('not_found', `${name} is gone already.`); r = await go(); }, ready: () => !!r, gone: () => gone });
+        if (how === 'gone') throw new Refused('not_found', `That ${name} is gone already. Nothing was removed.`);
         if (how !== 'done') throw how === 'no' ? new Refused('not_in', `The user doesn’t want ${name} removed like that. Don’t ask again.`) : new Refused('not_yet', `The user hasn’t answered yet. ${name} goes on.`);
       }
+      r = r || {}; // (the card was there from an earlier command, which did it)
       const done = pylons.waited.for(name);
       try {
         for (let n = 0; n < 60; n++) {
           const now = await show(name, more).catch((e) => { if (e.word === 'not_found') return { state: 'copy' }; throw e; });
-          if (now.state === 'copy' || now.id !== x.id) return { out: `${name} is removed.${r.fee_until ? ` It’s paid until ${day(r.fee_until)}, and nothing is given back.` : ''}${keep === false ? ' Nothing of it is kept.' : r.copy_until ? ` Its backup is kept until ${day(r.copy_until)}; only the user can open it.` : ''}`, code: 0 };
+          if (now.state === 'copy' || now.id !== x.id) return { out: `${name} is removed.${r.fee_until || now.fee_until ? ` It’s paid until ${day(r.fee_until || now.fee_until)}, and nothing is given back.` : ''}${keep === false ? ' Nothing of it is kept.' : r.copy_until || now.copy_until ? ` Its backup is kept until ${day(r.copy_until || now.copy_until)}; only the user can open it.` : ''}`, code: 0 };
           if (!ON_ITS_WAY.includes(now.state)) {
             const e = ((await cloud.get('cloud', 'events', { after: from, wait: 0 }, more)).events || []).find((y) => y.what === 'remove_failed' && y.id === x.id);
             if (e) done.said(x.id, 'remove_failed');

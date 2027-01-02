@@ -6,6 +6,8 @@ const money = (m) => { const n = Number(m) || 0; return `${n < 0 ? '-' : ''}$${(
 // “$5”, “5” or “5.50” → millionths; NaN: not an amount.
 const micros = (s) => (/^\$?\d{1,7}(\.\d{1,2})?$/.test(String(s)) ? Math.round(Number(String(s).replace('$', '')) * 1e6) : NaN);
 const fee = (m) => (Number(m) ? `${money(m)} a month` : 'free');
+// How a Pylon is called on a screen, from its name at Cloud: pylon-cloud → “Pylon Cloud”. The calls and the matching go by the name.
+const shownName = (s) => flat(s, 60).split(/[-\s]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
 const day = (s) => (s ? String(s).slice(0, 10) : '');
 const number = (n) => (n > 0 && n < 0.1 ? 'under 0.1' : Number(n).toLocaleString('en-US', { maximumFractionDigits: 1 }));
 
@@ -92,4 +94,4 @@ function told(e, asked, by) {
   return r && { text: r[0], full: `[From Pylon, not the user] ${r[1]}${end}` };
 }
 
-module.exports = { flat, money, micros, fee, day, amounts, tierAt, why, full, from, offer, line, all, paidNow, bill, bills, card, nextBill, limit, told };
+module.exports = { flat, money, micros, fee, day, shownName, amounts, tierAt, why, full, from, offer, line, all, paidNow, bill, bills, card, nextBill, limit, told };
