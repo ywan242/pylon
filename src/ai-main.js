@@ -3,7 +3,8 @@ const path = require('path');
 const { app, shell } = require('electron');
 const fs = require('fs');
 const os = require('os');
-const { cleanEnv, findClaude, authStatus } = require('./claude');
+const { cleanEnv, findClaude, authStatus, ITSELF } = require('./claude');
+const OWN = require('./own-start');
 const { forgetModels: forgetCodexModels, findCodex, codexAuth } = require('./codex');
 const AGY = require('./antigravity');
 const USE = require('./usage');
@@ -89,10 +90,8 @@ function probeClaude(c, alias) {
   probeNext();
 }
 function probeRun(c, alias, key, have, next) {
-  // It starts among the temporary files, where every agent may write, and outside their sandbox. So of settings only the
-  // user's own (they say which model is the default), no hooks, no tools and no servers: an agent's would run as Pylon.
-  const args = ['-p', 'ok', '--output-format', 'stream-json', '--verbose', '--max-turns', '1', '--setting-sources', 'user', '--settings', '{"disableAllHooks":true}',
-    '--tools', '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}'].concat(alias ? ['--model', alias] : []);
+  // (The user's own settings say which model is the default.)
+  const args = ['-p', 'ok', '--output-format', 'stream-json', '--verbose', '--max-turns', '1', '--tools', '', ...ITSELF].concat(alias ? ['--model', alias] : []);
   let p, buf = '', done = false;
   const finish = (v) => {
     if (done) return; done = true; probing.delete(key);
@@ -102,7 +101,7 @@ function probeRun(c, alias, key, have, next) {
     if (v && have && have.id && v.id && have.id !== v.id) trace('models', `${key}: ${have.id} → ${v.id}`);
     if (v) { claudeResolved()[key] = Object.assign(v, { at: Date.now(), by: c.version }); try { fs.writeFileSync(claudeNames.file, JSON.stringify(claudeNames.v, null, 2)); } catch (e) { /* next time */ } agentStatus().then((st) => sendPages('status', st)).catch(() => {}); }
   };
-  try { p = require('child_process').spawn(c.path, args, { cwd: os.tmpdir(), env: cleanEnv(c.env), stdio: ['ignore', 'pipe', 'ignore'] }); } catch (e) { finish(null); return; }
+  try { p = require('child_process').spawn(c.path, args, { cwd: OWN.where(), env: cleanEnv(c.env), stdio: ['ignore', 'pipe', 'ignore'] }); } catch (e) { finish(null); return; }
   p.on('error', () => finish(null));
   p.stdout.on('data', (d) => {
     buf += d;
@@ -172,7 +171,7 @@ async function agentOptions(c, x) {
   const top = toml.split(/^\s*\[/m)[0];
   const tv = (k) => { const m = new RegExp(`^\\s*${k}\\s*=\\s*"([^"]*)"`, 'm').exec(top); return m ? m[1] : ''; };
   if (x.ok && !codexModels) {
-    codexModels = await new Promise((resolve) => require('child_process').execFile(x.path, ['debug', 'models'], { timeout: 8000, maxBuffer: 8e6, env: x.env || process.env }, (err, out) => {
+    codexModels = await new Promise((resolve) => require('child_process').execFile(x.path, ['debug', 'models'], { timeout: 8000, maxBuffer: 8e6, env: x.env || process.env, cwd: OWN.where() }, (err, out) => {
       try { resolve(JSON.parse(out).models.filter((m) => m.visibility !== 'hide').map((m) => ({ id: m.slug, name: m.display_name || m.slug, efforts: (m.supported_reasoning_levels || []).map((l) => l.effort) }))); } catch (e) { resolve(null); }
     }));
   }

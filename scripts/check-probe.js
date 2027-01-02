@@ -1,7 +1,6 @@
 'use strict';
-// npm run check: asked what its model names stand for (probeRun in src/ai-main.js), Claude Code starts among the temporary files,
-// where every agent may write, and outside their sandbox. So nothing in that folder may count: no settings (a hook or a key
-// helper there ran as Pylon), no servers, no tools. A made-up claude says how it was started, and a name.
+// npm run check: asked what its model names stand for (probeRun in src/ai-main.js), Claude Code starts
+// outside every sandbox. So nothing in the folder it starts in may count: no settings (a hook or a key helper there ran as Pylon), no servers, no tools. A made-up claude says how it was started, and a name.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -13,7 +12,7 @@ const problems = [], ok = (v, what) => { if (!v) problems.push(what); };
     const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'ai-main.js'), 'utf8'), i = src.indexOf('function probeRun('), fn = src.slice(i, src.indexOf('\n}\n', i) + 2);
     ok(i > 0, 'probeRun isn’t in src/ai-main.js any more: this check has to follow it');
     fs.writeFileSync(`${T}/claude`, `#!${process.execPath}\nrequire('fs').writeFileSync(${JSON.stringify(`${T}/how`)}, JSON.stringify(process.argv.slice(2)));\nconsole.log(JSON.stringify({ type: 'system', subtype: 'init', model: 'claude-made-up-5', per_turn_effort_active: true }));\n`, { mode: 0o755 });
-    const got = {}, own = { require, os, fs, path, cleanEnv: (e) => e, probing: new Set(), probeFailed: new Map(), trace() {}, claudeResolved: () => got, claudeNames: { file: `${T}/names`, v: got }, agentStatus: async () => ({}), sendPages() {} };
+    const got = {}, own = { require, ITSELF: require('../src/claude').ITSELF, OWN: require('../src/own-start'), os, fs, path, cleanEnv: (e) => e, probing: new Set(), probeFailed: new Map(), trace() {}, claudeResolved: () => got, claudeNames: { file: `${T}/names`, v: got }, agentStatus: async () => ({}), sendPages() {} };
     const run = new Function(...Object.keys(own), `${fn}; return probeRun;`)(...Object.values(own));
     for (const alias of ['', 'opus']) {
       const key = alias || '(default)';

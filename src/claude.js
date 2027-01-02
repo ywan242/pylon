@@ -7,6 +7,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const seatbelt = require('./seatbelt');
+const OWN = require('./own-start');
 
 // Every start of it: of settings only the user's own count, and no servers but those Pylon names (none). What's in the folder it
 // starts in, where other agents may write, would run outside the sandbox of its commands: a hook, a key helper. What the
@@ -117,7 +118,7 @@ async function findClaude(force) {
 async function authStatus() {
   const c = await findClaude();
   if (!c.ok) return { signedIn: false };
-  const r = await sh(c.path, ['auth', 'status'], { env: c.env, cwd: os.homedir(), timeout: 15000 });
+  const r = await sh(c.path, ['auth', 'status'], { env: c.env, cwd: OWN.where(), timeout: 15000 });
   try {
     const j = JSON.parse(r.stdout);
     return { signedIn: !!j.loggedIn || (j.authMethod && j.authMethod !== 'none'), method: j.authMethod || '' };
@@ -372,7 +373,7 @@ function explain(s) {
 
 // For Claude Code started by Pylon for itself, which is outside every sandbox: of settings only the user's own count (a key
 // instead of a plan is set there), no hooks and no servers. What an agent left in the folder it starts in, or above, would run
-// as Pylon: among the temporary files and beside a picture agents may write, and in the home folder.
+// as Pylon. (It starts in none of those: src/own-start.js. This holds if it ever does.)
 const ITSELF = [...THEIRS, '--settings', '{"disableAllHooks":true}'];
 
 // A short name for a task (for the left panel and its tab), from a small model with no tools.
@@ -384,7 +385,7 @@ async function nameTask(text) {
   return new Promise((resolve) => {
     let out = '';
     let proc;
-    try { proc = spawn(c.path, args, { cwd: os.homedir(), env: c.env, stdio: ['pipe', 'pipe', 'ignore'] }); } catch (e) { resolve(''); return; }
+    try { proc = spawn(c.path, args, { cwd: OWN.where(), env: c.env, stdio: ['pipe', 'pipe', 'ignore'] }); } catch (e) { resolve(''); return; }
     const timer = setTimeout(() => { try { proc.kill(); } catch (e) { /* gone */ } }, 60000);
     proc.stdout.setEncoding('utf8');
     proc.stdout.on('data', (d) => { out += d; });
@@ -413,7 +414,7 @@ async function think(system, input, o) {
   o = o || {};
   const c = await findClaude();
   if (!c.ok) throw new Error('Claude Code isn’t set up. Go to Settings › AI.');
-  // o.tools: tools it may use (only 'Read', to look at images in o.cwd); none by default.
+  // o.tools: tools it may use (only 'Read', to look at images); none by default.
   // o.images: pictures sent with the input ({ label, data: base64, type: 'image/png' …}), looked at
   // directly: no tools, one turn.
   const pics = (o.images || []).filter((x) => x && x.data);
@@ -447,7 +448,7 @@ async function think(system, input, o) {
     let out = '', err = '';
     let proc;
     const env = P ? Object.assign({}, c.env, P.env, { PATH: P.env.PATH_PREFIX + ':' + c.env.PATH }) : c.env;
-    const how = { cwd: (P && P.cwd) || o.cwd || os.homedir(), env, stdio: ['pipe', 'pipe', 'pipe'] };
+    const how = { cwd: (P && P.cwd) || OWN.where(), env, stdio: ['pipe', 'pipe', 'pipe'] };
     try { proc = P ? startAgent('claude', c.path, c.path, args, how) : spawn(c.path, args, how); } catch (e) { reject(e); return; }
     let late = false;
     // o.signal: whoever asked stopped waiting (Stop): so does this.
@@ -475,7 +476,7 @@ async function think(system, input, o) {
 // Looking at images (paths, all in one folder): the agent reads each with its Read tool.
 function look(system, input, images, o) {
   const list = images.map((p, i) => `${i + 1}. ${p}`).join('\n');
-  return think(system, `${input}\n\nOpen each image with your Read tool, in this order:\n${list}`, Object.assign({}, o, { tools: 'Read', cwd: path.dirname(images[0]) }));
+  return think(system, `${input}\n\nOpen each image with your Read tool, in this order:\n${list}`, Object.assign({}, o, { tools: 'Read' }));
 }
 
-module.exports = { Runner, findClaude, nameTask, cleanName, think, look, authStatus, loginEnv, cleanEnv, sh, explain };
+module.exports = { Runner, ITSELF, findClaude, nameTask, cleanName, think, look, authStatus, loginEnv, cleanEnv, sh, explain };
