@@ -21,6 +21,7 @@ this Mac), empty in the code: an agent on Pylon's project sets one with `pyl pyl
 | src/cloud-asks.js | what the user is needed for: signing in, a card, a higher limit, a move to another tier |
 | src/cloud-events.js | what happens to a thing, told to the agent that ordered it |
 | src/cloud-pylon.js | the user's own Pylon in the cloud (docs/CLOUD-PYLON.md) |
+| src/cloud-mine.js | everything the account has there, for "Cloud" in Settings; its words are in ui/pages/cloud-say.js, its page is ui/pages/cloud-mine.js |
 | src/begun.js | whom an agent's commands were begun for |
 | src/account-card.js | the card in an agent's conversation while a command waits for the user |
 | src/account-main.js | all of it put together, with Electron's parts; what the pages ask |
@@ -74,6 +75,19 @@ For a page: `account-state`, and the event `account` says look again. It gives
 - Each thing has a tier, with a fee a month (some are free). Use moves it up by itself when its kind does that; a server changes only when it's ordered. No balance, no adding money. The word is "tier", never "plan".
 - The bank may want the user to confirm a new thing's payment (`confirm`): a card that opens the page. It's there but unpaid until then, runs by itself once it's done, and is removed after an hour.
 - What an order costs is Cloud's and Payment's to work out: Pylon says what they answered (`paidNow`, `bills`) and adds nothing up.
+
+## In Settings
+
+"Cloud", under You: each thing with its health and fee, the next bill, the card, earlier bills and the limit. Nothing of it shows without all three services and a sign-in.
+
+- `account-cloud` gives what's known (an agent may look), `account-cloud-do` does what the page's buttons say (no agent: the card and the limit are a person's). The event `cloud-mine`: look again. Both are refused in a guest's turn, by their name.
+- Cloud is asked at the start, on its events, once an hour, and when a page asks and the last look is over 10 seconds old. Payment only once something was bought (cloud-mine.json says by whom): its first call makes an account there, which sets the day of the bills.
+- Nothing is added up here: the sums are Payment's. Only what a thing needs of the limit is (`over`), by Payment's own rules: a Pylon whose limit no person set shares one with the others, and its own lowered one counts beside it.
+- A lower limit holds at once. A higher one, and the card, are Payment's pages in the browser; until that's done it's looked at every 4 seconds, for the half hour such a page is good.
+- No answer: what was known stays, with its time.
+- The dot on the gear: a bill that isn't paid, or a payment the bank wants confirmed.
+- Which page a thing opens is said in account-main.js (`opens`, `back`, `order`). A thing without one has no arrow.
+- `scripts/check-cloud-mine.js` plays Cloud and Payment for each moment.
 
 ## Events
 
