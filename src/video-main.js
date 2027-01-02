@@ -15,6 +15,8 @@ const PLAN = require('../ui/pages/video-plan');
 
 const HEAR = ['faster-whisper==1.2.1', 'av==19.1.0'];
 const MODELS = path.join(os.homedir(), 'Library', 'Caches', 'Pylon', 'speech');
+// Agents write in uv's own folders, and what it runs here has no sandbox: on a server it has others, in Pylon's data.
+const uvOwn = () => (process.platform === 'linux' ? { UV_CACHE_DIR: path.join(app.getPath('userData'), 'uv', 'cache'), UV_PYTHON_INSTALL_DIR: path.join(app.getPath('userData'), 'uv', 'python'), UV_PYTHON_PREFERENCE: 'only-managed', UV_NO_CONFIG: '1' } : {});
 
 // o: { key (Pylon's own pages' key for files), partition, bundle(ws), has(ws), wsNow(), shots (folder), send(what), env() }
 function setUp(o) {
@@ -140,7 +142,7 @@ function setUp(o) {
     if (!p) return Promise.reject(Object.assign(new Error(`${name} isn’t in its media folder.`), { code: 64 }));
     if (hearing.has(key)) return hearing.get(key);
     const run = (async () => {
-      const env = await o.env();
+      const env = Object.assign({}, await o.env(), uvOwn());
       fs.mkdirSync(MODELS, { recursive: true });
       // What's done so far: stopped halfway (Pylon reopens), it goes on from there. In Pylon's data: among the video's files an agent could put a link there.
       const part = path.join(app.getPath('userData'), 'hearing', `${crypto.createHash('sha1').update(key).digest('hex')}.part`), of = S.stampOf(p);

@@ -7,7 +7,7 @@
 // and writes neither down: not in a log, not in a file, not where an agent sees it (veil).
 const { spawn } = require('child_process');
 const fs = require('fs');
-const os = require('os');
+const OWN = require('./own-start');
 const path = require('path');
 const { SignIn } = require('./signin');
 
@@ -90,7 +90,7 @@ class FarSignIn extends SignIn {
   run(c) {
     const w = WAYS[this.id];
     // (No browser: the address it would open leads back to this machine, which no other device reaches. The printed one doesn't.)
-    const p = spawn(c.path, this.args, { env: Object.assign({}, c.env, { BROWSER: '/bin/true' }), cwd: os.homedir(), stdio: ['pipe', 'pipe', 'pipe'], detached: true });
+    const p = spawn(c.path, this.args, { env: Object.assign({}, c.env, { BROWSER: '/bin/true' }), cwd: OWN.where(), stdio: ['pipe', 'pipe', 'pipe'], detached: true });
     this.proc = p;
     if (p.pid) try { fs.writeFileSync(this.file, JSON.stringify({ pid: p.pid, at: Date.now() }), { mode: 0o600 }); } catch (e) { console.error('Sign-in:', e.message); }
     p.stdin.on('error', () => { /* it has closed: 'close' says how */ });

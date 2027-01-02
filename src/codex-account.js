@@ -4,7 +4,7 @@
 // they type the code there, and Codex, here, hears of it. The code goes to the screen that asked, never into a log.
 const { spawn } = require('child_process');
 const EventEmitter = require('events');
-const os = require('os');
+const OWN = require('./own-start');
 
 // Ends program p; one that doesn't listen is ended for it a little later.
 function quit(p) {
@@ -16,7 +16,7 @@ function quit(p) {
 
 // One app-server, for a question or two. on: what it says by itself; gone: it ended.
 function server(c, { on, gone }) {
-  const p = spawn(c.path, ['app-server'], { env: c.env || process.env, cwd: os.tmpdir(), stdio: ['pipe', 'pipe', 'ignore'] }), waits = new Map();
+  const p = spawn(c.path, ['app-server'], { env: c.env || process.env, cwd: OWN.where(), stdio: ['pipe', 'pipe', 'ignore'] }), waits = new Map();
   let buf = '', n = 0, over = false;
   const end = () => { if (over) return; over = true; for (const w of waits.values()) w.rej(new Error('Codex stopped.')); waits.clear(); if (gone) gone(); };
   p.on('error', end); p.on('close', end); p.stdin.on('error', () => { /* closed: 'close' says so */ });

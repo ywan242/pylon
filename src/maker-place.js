@@ -2,7 +2,7 @@
 // Where Pylon makes a file on its way: a folder in its own data, which every agent's sandbox closes, and not among the
 // temporary files, which all of them read and write. There an agent of another workspace could read it, change it before it's
 // used, or put a link in its place that takes Pylon to a closed file. So: a picture or a sound made for an agent (on a server
-// with a copy of the AI's sign-in), one made smaller to be shown, a page being drawn, a copy of a browser's sign-ins, an update.
+// with a copy of the AI's sign-in), one made smaller to be shown, a page being drawn, a file from another device, an update.
 // Each time gets folders of its own, taken away after; what a Pylon that was cut off left goes when the next one starts.
 const fs = require('fs');
 const os = require('os');

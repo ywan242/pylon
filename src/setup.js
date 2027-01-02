@@ -150,7 +150,8 @@ function setUp({ dataDir, env, changed, closed }) {
     }
     if (t.how === 'terminal') {
       // A .command file opens in Terminal and runs there: the user types the Mac's password.
-      const f = path.join(PLACE.kept('install'), `pylon-install-${t.id}.command`);
+      // (Where no agent reaches: one could put its own in its place before Terminal reads it.)
+      const f = path.join(PLACE.folder('install-'), `pylon-install-${t.id}.command`);
       fs.writeFileSync(f, `#!/bin/bash\necho "Installing ${t.name} for Pylon. Type your Mac’s password when asked."\n${t.install}\necho\necho "Done. You can close this window."\n`, { mode: 0o755 });
       execFile('/usr/bin/open', ['-a', 'Terminal', f], () => {});
       state.set(t.id, { state: 'waiting', message: 'Finish in Terminal: type your Mac’s password there' });

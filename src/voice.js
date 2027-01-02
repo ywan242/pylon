@@ -5,7 +5,7 @@
 // (ui/voice.js): it makes the offer, this side starts the session with it and hands back the answer.
 // Codex marks this part of its protocol experimental: see docs/VOICE.md for what was tested.
 const { spawn } = require('child_process');
-const os = require('os');
+const OWN = require('./own-start');
 const READ = require('./readout');
 const { SILENT } = require('./voice-call');
 const { LINES } = require('./talk');
@@ -170,7 +170,7 @@ function setUp({ findCodex, run, acts, onEvent, log, trace }) {
     let c = await findCodex();
     if (!c || !c.ok) c = await findCodex(true); // just started: look again rather than say it's missing
     if (!c || !c.ok) throw Object.assign(new Error(LINES.none), { why: 'none' });
-    const p = proc = spawn(c.path, ['app-server'], { env: c.env || process.env, cwd: os.tmpdir(), stdio: ['pipe', 'pipe', 'pipe'] });
+    const p = proc = spawn(c.path, ['app-server'], { env: c.env || process.env, cwd: OWN.where(), stdio: ['pipe', 'pipe', 'pipe'] });
     p.on('error', (e) => { log('Voice: Codex didn’t start:', e.message); gone(p, 'ChatGPT didn’t start.'); });
     p.stdin.on('error', () => { /* closed: exit says so */ });
     p.stdout.setEncoding('utf8');
@@ -199,7 +199,7 @@ function setUp({ findCodex, run, acts, onEvent, log, trace }) {
       const models = (ml.data || []).map((x) => x.id || x.model).filter(Boolean);
       // The desk: a thread of its own for each try, so the end of a refused one (its closed) touches nothing.
       const desk = async () => {
-        const th = await call('thread/start', { ephemeral: true, sandbox: 'read-only', approvalPolicy: 'never', cwd: os.tmpdir(), model: models[0] || null,
+        const th = await call('thread/start', { ephemeral: true, sandbox: 'read-only', approvalPolicy: 'never', cwd: OWN.where(), model: models[0] || null,
           config: Object.assign({ model_reasoning_effort: 'low' }, ONLY_OURS), developerInstructions: to ? `${DESK} ${to}` : DESK, dynamicTools: TOOLS });
         still();
         threadId = th.thread.id;

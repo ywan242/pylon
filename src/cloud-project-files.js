@@ -6,9 +6,9 @@ const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const PLACE = require('./maker-place');
 const { execFile } = require('child_process');
 const GIT = require('./git');
+const PLACE = require('./maker-place');
 const { SECRET_NAME, SECRET_TEXT } = require('./files');
 const { Refused } = require('./account');
 

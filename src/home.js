@@ -75,6 +75,7 @@ class Home extends EventEmitter {
     this.far = new Sites(o.far); // websites of this Mac, shown on a device
     app.on('web-contents-created', (e, wc) => this.watch(wc));
     this.patch();
+    fs.promises.rm(path.join(os.tmpdir(), 'pylon-there'), { recursive: true, force: true }).catch(() => {}); // (where they were before)
     // Not touched for a while: no longer said to be using it.
     setInterval(() => { const s = this.using().map((x) => x.id).join(); if (s !== this.was) { this.was = s; this.emit('change', null); } }, 15000);
   }

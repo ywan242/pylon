@@ -10,6 +10,7 @@ const { spawn } = require('child_process');
 const EventEmitter = require('events');
 const fs = require('fs');
 const os = require('os');
+const OWN = require('./own-start');
 const path = require('path');
 const PLACE = require('./maker-place');
 
@@ -29,10 +30,11 @@ class SignIn extends EventEmitter {
     const c = await this.find();
     if (!c.ok) return { ok: false, message: `${this.name} isn’t installed.` };
     this.url = ''; this.out = ''; this.opened = '';
-    const file = path.join(PLACE.kept('sign-in'), `${this.id}.txt`);
-    try { fs.writeFileSync(file, ''); } catch (e) { /* tmp not writable: fall back to the printed address */ }
+    // (Where no agent reaches: an address it wrote there was opened as the sign-in page.)
+    let dir = '', file = '';
+    try { dir = PLACE.folder('open-'); file = path.join(dir, 'address.txt'); fs.writeFileSync(file, ''); } catch (e) { /* none: fall back to the printed address */ }
     const env = Object.assign({}, c.env, { BROWSER: this.openScript, PYLON_OPEN_FILE: file });
-    const p = spawn(c.path, this.args, { env, cwd: os.homedir(), stdio: ['pipe', 'pipe', 'pipe'] });
+    const p = spawn(c.path, this.args, { env, cwd: OWN.where(), stdio: ['pipe', 'pipe', 'pipe'] });
     this.proc = p;
     p.stdin.on('error', () => { /* it has closed: 'close' says how */ });
     p.stdout.setEncoding('utf8'); p.stderr.setEncoding('utf8');
@@ -64,7 +66,7 @@ class SignIn extends EventEmitter {
     const limit = setTimeout(() => p.kill('SIGINT'), 10 * 60 * 1000);
     const finish = (r) => {
       clearTimeout(limit); clearInterval(watch); clearTimeout(printedTimer);
-      try { fs.unlinkSync(file); } catch (e) { /* gone */ }
+      if (dir) PLACE.gone(dir);
       if (this.proc !== p) return;
       this.proc = null;
       this.emit('done', r);

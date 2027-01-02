@@ -27,7 +27,7 @@ let status = null, away = true, using = [], idle = 1e7;
 Module._load = function (name, from) {
   if (name === 'electron') return { app: { getPath: () => dir, getAppPath: () => dir }, shell: {}, powerMonitor: { getSystemIdleTime: () => idle / 1000 }, Notification: class { static isSupported() { return true; } } };
   if (from && from.filename.startsWith(src)) {
-    if (name === './claude') return { cleanEnv: () => ({}), findClaude: async () => ({ ok: AI.found, path: '/bin/false', version: '1', env: {} }), authStatus: async () => ({ signedIn: AI.signedIn }) };
+    if (name === './claude') return { ITSELF: [], cleanEnv: () => ({}), findClaude: async () => ({ ok: AI.found, path: '/bin/false', version: '1', env: {} }), authStatus: async () => ({ signedIn: AI.signedIn }) };
     if (name === './codex') return { forgetModels() {}, findCodex: async () => ({ ok: false }), codexAuth: async () => ({ signedIn: false }) };
     if (name === './screens') return { open: () => [{ seat: null, run: () => away }], here: { run: (f) => f() } };
   }
