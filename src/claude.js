@@ -200,7 +200,8 @@ class Runner extends Base {
       // something in the background finished. Said sooner, the conversation would show Done while it works.
       // (Stopped while it waited for something of its own: that won't come, so it's Stopped, not Done.)
       const last = this.ended || this.said;
-      if (last && (!this.stopped || (this.goesOn && this.ended))) this.emit('item', last);
+      if (this.cut && (!this.ended || this.rests)) { /* in the middle of something, or what it waited for in the background is gone: it isn't done */ }
+      else if (last && (!this.stopped || (this.goesOn && this.ended))) this.emit('item', last);
       else if (this.stopped) this.emit('item', { kind: 'note', tone: 'meta', text: 'Stopped.' });
       else if (!gotResult) {
         const tail = err.trim().split('\n').slice(-6).join('\n');
@@ -333,6 +334,7 @@ class Runner extends Base {
       if (ev.is_error) this.emit('item', { kind: 'note', tone: 'error', text: explain(ev.result || ev.subtype) || String(ev.result || ev.subtype), why: String(ev.result || ev.subtype) }); // (why: its own words, for ai-out.js)
       this.spent += ev.duration_ms || 0;
       if (this.bg.length && !ev.is_error) this.emit('item', { kind: 'told' }); // its answer, though it may go on after
+      this.rests = !!this.bg.length;
       this.ended = this.said = { kind: 'done', ms: this.spent, cost: ev.total_cost_usd, turns: ev.num_turns, isError: !!ev.is_error };
       if (!this.catching && (this.idle || this.hears)) this.emit('idle');
     }

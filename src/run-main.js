@@ -25,7 +25,7 @@ const NEEDS = require('./needs');
 const MOVING = require('./moving');
 // Handed in (main.js, give):
 //   agents-main: agentsLive goneNote
-//   ai-main: subagentEnv claudeDefaultModel agyModelsNow AI_NAME aiKey aiTrouble aiClear aiHit
+//   ai-main: subagentEnv claudeDefaultModel agyModelsNow AI_NAME aiKey aiTrouble aiAnswers aiClear aiHit
 //   aiusage-main: usageTurn
 //   asks-main: approvalWait outside refusals seenTask cardsNamed asks keepAsk
 //   commands-main: pylContext
@@ -59,7 +59,7 @@ let ACTIVE, conns, PYL_BIN, AGENT_LABEL, conf, turnKey, subagentEnv, TEMP, appro
   agyModelsNow, outside, screenSaw, beginReach, personOf, again, shortOff, shortHold, settingUp, youStep, saveNow, shortNote, shortSeen, compactedIn, sysChanges,
   goneNote, leadNote, codeOf, copyReady, taskPrompt, phoneOpen, farSite, usedThere, connOfTab, designTab, closeTab, kindOf,
   designsConn, taskName, openDesign, syncComments, queueNow, AI_NAME, aiKey, inboxGot, inboxRead, sysTold, sysShort, sysStep,
-  handedOf, sysBegin, placesIn, refusals, bothEnds, aiTrouble, aiClear, jobOn, aiHit, seenTask, copySave, movesDue, sysSeen,
+  handedOf, sysBegin, placesIn, refusals, bothEnds, aiTrouble, aiAnswers, aiClear, jobOn, aiHit, seenTask, copySave, movesDue, sysSeen,
   tidySoon, paneNew, cardsNamed, shelfStale, pinCards, cardsUnder, tellConnected, jobOver, jobEnded, shortSoon, sendQueued,
   askWhom, askLead, asks, keepAsk, pingLater, usageTurn, projJobs, NEWS;
 function take(o) {
@@ -80,7 +80,7 @@ function take(o) {
     taskName = taskName, openDesign = openDesign, syncComments = syncComments, queueNow = queueNow, AI_NAME = AI_NAME,
     aiKey = aiKey, inboxGot = inboxGot, inboxRead = inboxRead, sysTold = sysTold, sysShort = sysShort, sysStep = sysStep,
     handedOf = handedOf, sysBegin = sysBegin, placesIn = placesIn, refusals = refusals, bothEnds = bothEnds,
-    aiTrouble = aiTrouble, aiClear = aiClear, jobOn = jobOn, aiHit = aiHit, seenTask = seenTask, copySave = copySave,
+    aiTrouble = aiTrouble, aiAnswers = aiAnswers, aiClear = aiClear, jobOn = jobOn, aiHit = aiHit, seenTask = seenTask, copySave = copySave,
     movesDue = movesDue, sysSeen = sysSeen, tidySoon = tidySoon, paneNew = paneNew, cardsNamed = cardsNamed,
     shelfStale = shelfStale, pinCards = pinCards, cardsUnder = cardsUnder, tellConnected = tellConnected, jobOver = jobOver,
     jobEnded = jobEnded, shortSoon = shortSoon, sendQueued = sendQueued, askWhom = askWhom, askLead = askLead, asks = asks,
@@ -251,7 +251,8 @@ function shownFiles(task) {
 // themselves, told what was cut off, so it's checked before it's done again. One waiting on the
 // user runs its command again, so the question shows again. The agent that updated Pylon gets its own note
 // (above). A task cut off by three restarts within the hour waits for the user (Continue).
-function resumeInterrupted(told) {
+async function resumeInterrupted(told) {
+  await Promise.all(takenUp.values()); // (one the computer's restart ended is known as cut off once all it said is read)
   const now = Date.now();
   const list = conns.tasks.filter((t) => t.status === 'stopped' && t.interrupted && t.cut && !t.archived && now - t.cut.at < 10 * 60000 && t.id !== told);
   list.forEach((t, i) => setTimeout(() => {
@@ -633,6 +634,7 @@ function wireTask(id, r) {
     if (it.kind === 'compacting') { compacting(id, r, it.on ? at() : 0); return; }
     if (r.compacting && !it.parent && ['compact', 'tool', 'text', 'done', 'end'].includes(it.kind)) compacting(id, r, 0); // (however it ended)
     if (it.kind === 'live') { onLive(id, it); return; }
+    if (['tool', 'text'].includes(it.kind) && !r.catching) aiAnswers(aiKey(t), id);
     if (it.kind === 'got') { inboxGot(id); return; }
     if (it.kind === 'goes') { inboxRead(id, it.open); sysTold(id); return; }
     if (it.kind === 'tokens') { USE.item(id, Object.assign({}, it, { model: it.model || thinksWith(t).model })); return; }
@@ -767,6 +769,11 @@ function wireTask(id, r) {
       conns.updateTask(id, Object.assign({ status: it.isError ? 'failed' : 'done', ms: it.ms, cost: it.cost }, it.isError ? {} : { error: '' })); // finished: a warning on the way (Codex reconnecting) was no failure
       // Its AI answered: whatever it had is over, and what waited on it goes on.
       if (aiTrouble.has(aiKey(t))) aiClear(aiKey(t));
+    }
+    else if (it.kind === 'end' && r.cut && ACTIVE.has(t.status)) { // as one cut off with Pylon: it goes on by itself (resumeInterrupted)
+      r.aiHit = null;
+      conns.cutOff(t); conns.saveTasks();
+      pushState(); sendPages('tasks', null);
     }
     else if (it.kind === 'end' && r.aiHit) {
       // It ended on the AI's trouble: the task waits (what's queued too), and goes on once it's over.
