@@ -132,6 +132,7 @@ class Home extends EventEmitter {
     l.handle('backup-key', (a) => this.o.backupKey(d, a || {}));
     // The AIs on a rented machine: signed in or not, and signing in from there (home-ai.js).
     l.handle('ai', (a) => this.o.ai(a || {}));
+    l.handle('move', (a) => this.o.move({ id: d.id, name: d.name }, a)); // (src/moving-main.js)
     l.handle('put', using((a) => this.put(a)));
     l.on('event', (name, a) => { if (seat.on) seat.screen.run(() => this.got(seat, name, a || {})); });
     l.on('open', () => {

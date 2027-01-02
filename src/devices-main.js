@@ -19,6 +19,7 @@ const ACCOUNT = require('./account-main');
 //   improve-main: pylonReport pylonRemote
 //   layout-main: vbarCommand floatOwner paneSite paneNow round layout stack radii
 //   main: devices apps settings mcp workspaces
+//   moving-main: moveAnswer movePage
 //   notify-main: macIdle
 //   operate-main: uiAsked
 //   pages-commands: pageCommand
@@ -37,7 +38,7 @@ let TEST_COPY, testCommand, devices, linkJoin, usedThere, uiAsked, apps, stateSa
   sealer, settings, RELAY, pushState, sendPages, mcp, buildMenu, toast, forPhones, leaveHere, shutWindow, outside, pageBg,
   designCss, paneSite, connOfTab, macIdle, paneNow, round, RADIUS, layout, stack, radii, internal, setKeysFrom, workspaces,
   openScreen, watchDesign, giveKeys, closeScreen, wentIn, setTouchedAt, touched, seenTask, shelfStale, pylonReport, pylonRemote,
-  closeTab, isTask, agentStatus, installed, signIns, openPage;
+  closeTab, isTask, agentStatus, installed, signIns, openPage, moveAnswer, movePage;
 function take(o) {
   ({ TEST_COPY = TEST_COPY, testCommand = testCommand, devices = devices, linkJoin = linkJoin, usedThere = usedThere,
     uiAsked = uiAsked, apps = apps, stateSaid = stateSaid, command = command, noteCommand = noteCommand,
@@ -51,7 +52,8 @@ function take(o) {
     openScreen = openScreen, watchDesign = watchDesign, giveKeys = giveKeys, closeScreen = closeScreen, wentIn = wentIn,
     setTouchedAt = setTouchedAt, touched = touched, seenTask = seenTask, shelfStale = shelfStale, pylonReport = pylonReport,
     pylonRemote = pylonRemote, closeTab = closeTab, isTask = isTask, agentStatus = agentStatus, installed = installed,
-    signIns = signIns, openPage = openPage } = o);
+    signIns = signIns, openPage = openPage, moveAnswer = moveAnswer,
+    movePage = movePage } = o);
 }
 
 // What Pylon's pages ask: its own layer ('ui'), its pages ('page'), apps ('app'). From another Mac's
@@ -81,11 +83,13 @@ function screenOf(wc) {
   const s = devices && devices.home.whose.get(wc.id);
   return s && s.screen ? s.screen : SCR.here;
 }
+const MOVES = /^move(s$|-)/; // (moving to another Pylon: moving-main.js)
 function askedHere(ch, e, cmd, arg, judged) {
   const P = usedThere();
   if (P && P.agent && !judged) return uiAsked(P, ch, e, cmd, arg);
   if (ch === 'app') return apps ? apps.ipc(e, cmd, arg) : null;
   if (ch === 'ui') stateSaid.delete(e.sender);
+  if (ch === 'ui' && MOVES.test(cmd)) return e.sender === ui.webContents ? movePage(cmd, arg) : null;
   if (ch === 'ui') return e.sender === ui.webContents ? command(cmd, arg) : e.sender === note.webContents ? noteCommand(cmd, arg) : vbar && e.sender === vbar.webContents ? vbarCommand(cmd, arg) : null;
   return pageAsked(e, cmd, arg);
 }
@@ -105,6 +109,7 @@ async function pageAsked(e, cmd, arg) {
   // The floating conversation speaks for the task page it floats over.
   const t = tabs.all().find((x) => x.wc === e.sender) || [...tabs.leaving].find((x) => x.wc === e.sender) || (floatView && e.sender === floatView.webContents ? floatOwner() : null);
   if (!t || !e.senderFrame || e.senderFrame.parent || !/^browser:\/\//.test(e.senderFrame.url)) throw new Error('Not allowed');
+  if (MOVES.test(cmd)) return movePage(cmd, arg);
   // A page of another workspace: its apps for the part of the command that runs now.
   const w = pageWs(t);
   if (!w || w === wsNow()) return pageCommand(t, cmd, arg);
@@ -170,6 +175,7 @@ function makeDevices() {
       focused: (on) => { if (on) { if (keysTo !== 'side') giveKeys(tabs.active); seenTask(); shelfStale('', 'shown'); } },
       open: (url, wc) => { const t = tabs.all().find((x) => x.wc === wc); if (/^(https?|browser|app):/.test(url)) tabs.open(url, t ? { after: t, opener: t } : {}); },
       say: (text) => toast(text), report: (name) => pylonReport(name), remote: (name, argv) => pylonRemote(name, argv), backupKey: (d, a) => (keys ? keys.answer(d, a) : { takes: false }),
+      move: (peer, a) => moveAnswer(peer, a),
       ai: makeAi({ signIns, status: () => agentStatus(), installed: (id) => installed(id), outside: (fn) => outside(fn) }),
       // Back, on the page that stands for a website: the panel closes; a tab of its own closes.
       webBack: (wc) => { const a = tabs.active, t = tabs.all().find((x) => x.wc === wc); if (t && a === t) closeTab(t.id); else if (a && isTask(a)) a.wc.send('page:pane', { act: 'hide' }); },

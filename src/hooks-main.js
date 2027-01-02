@@ -5,6 +5,7 @@ const { inWs } = require('./connections');
 const AS = require('./assistant');
 const WATCH = require('./watch');
 const WATCHWAIT = require('./watch-wait');
+const MOVING = require('./moving');
 // Handed in (main.js, give):
 //   ground: wsNow wsOfTask cap1 pushState
 //   main: conns workspaces pylon
@@ -40,6 +41,7 @@ function eventLine(e) {
 async function runHook(t, events, why, ws) {
   const agent = conns.task(hookAgent(t));
   if (!agent || agent.archived) return { ok: false, result: 'Its agent is archived.' };
+  if (agent.away) return { ok: false, result: MOVING.awayWords(agent) };
   // Checked each time it comes, not only when it was added: the agent is in this workspace, and
   // what it listens to is still one this workspace may use.
   if (agent.kind !== 'agent' || wsOfTask(agent) !== ws) return { ok: false, result: 'Its agent isn’t in this workspace.' };
@@ -112,7 +114,7 @@ function hookSet(id, on) {
 // Whose watch it is: the agent that set it up, else the first one with a hook on it. Null when there's none at hand.
 function watchOwner(c) {
   // (Not one the user turned this connection off for: it gets no card about it.)
-  const live = (id) => { const t = id && conns.task(id); return t && t.kind === 'agent' && !t.archived && !t.there && usable(c, { task: t.id }) ? t : null; };
+  const live = (id) => { const t = id && conns.task(id); return t && t.kind === 'agent' && !t.archived && !t.away && !t.there && usable(c, { task: t.id }) ? t : null; };
   const l = [...WS.values()].flatMap((B) => B.hooks.listening(c.id)).filter((t) => t.on);
   return live((c.watch || {}).task) || l.map((t) => live(hookAgent(t))).find(Boolean) || null;
 }
@@ -126,7 +128,7 @@ function tellWatch(c, agent, kind) {
 // It's the user's own: an agent at work for a guest gets it in a turn after that.
 function wake(id, { text, full }) {
   const t = conns.task(id);
-  if (!t || t.archived) return false;
+  if (!t || t.archived || t.away) return false;
   if ((taskRunners.get(id) || {}).busy) { toQueue(id, { text, full, by: 'pylon', forWho: null, ...(t.turnOf && { alone: true }) }); return true; }
   try { runTask(t, full, false, { text, by: 'pylon', forWho: null }); } catch (e) { console.error('Telling an agent:', e.message); }
   return true;
@@ -134,8 +136,8 @@ function wake(id, { text, full }) {
 // Who hears what came of something an agent began, once that one is archived: the agent above it, the one that made it, and so on
 // up; else Assistant, else an agent of its workspace, else any. → { task, by: its name, when it's another }, or null: there's none.
 function hears(id) {
-  const t = conns.task(id), live = (x) => !!x && !x.archived && !x.hidden && !x.there;
-  if (t && !t.archived) return { task: id };
+  const t = conns.task(id), live = (x) => !!x && !x.archived && !x.away && !x.hidden && !x.there;
+  if (t && !t.archived && !t.away) return { task: id };
   const seen = new Set(), up = (x) => {
     if (!x || seen.has(x.id)) return null;
     seen.add(x.id);
