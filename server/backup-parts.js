@@ -8,7 +8,10 @@
 const fs = require('fs');
 const path = require('path');
 
-const [, , what, home] = process.argv;
+// Names are bytes on Linux, and not always words (an old zip's): here one letter for each byte, so none is lost. B for
+// the disk, T for people.
+const B = (p) => Buffer.from(p, 'latin1'), T = (p) => B(p).toString('utf8');
+const what = process.argv[2], home = Buffer.from(process.argv[3]).toString('latin1');
 const DATA = path.join(home, '.config', 'Pylon'), COPIES = path.join(DATA, 'backup-copies');
 
 // Of the agents' programs only this, by name: their sign-ins may not be copied, and what a new version of one keeps, or
@@ -27,8 +30,9 @@ const OURS = new Set(['thumbs', 'connect.json', 'server', 'runs']);
 // Signed in to on a page, these are sign-ins to Claude and Codex too: their cookies stay behind.
 const SIGN_INS = ['claude.ai', 'claude.com', 'anthropic.com', 'chatgpt.com', 'openai.com'];
 
-const kind = (p) => { try { const s = fs.lstatSync(p); return s.isDirectory() ? 'dir' : s.isFile() ? 'file' : s.isSymbolicLink() ? 'link' : 'other'; } catch (e) { return ''; } };
-const list = (d) => { try { return fs.readdirSync(d); } catch (e) { return []; } };
+const kind = (p) => { try { const s = fs.lstatSync(B(p)); return s.isDirectory() ? 'dir' : s.isFile() ? 'file' : s.isSymbolicLink() ? 'link' : 'other'; } catch (e) { return ''; } };
+const gone = (e) => e.code === 'ENOENT' || e.code === 'ENOTDIR';
+const list = (d) => { try { return fs.readdirSync(B(d), 'latin1'); } catch (e) { if (gone(e)) return []; throw e; } };
 const inside = (p, d) => p.startsWith(d + '/');
 
 // All that isn't hidden in the home folder (agents may work anywhere in it), Pylon's data, and the programs' own.
@@ -39,20 +43,22 @@ function parts() {
 }
 
 /* ---------- Copies ---------- */
-const SIDES = ['-journal', '-wal', '-shm'];
-function isDatabase(p) {
-  const fd = fs.openSync(p, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+function begins(p) {
+  const fd = fs.openSync(B(p), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
   try {
-    if (!fs.fstatSync(fd).size || fs.fstatSync(fd).size % 512) return false; // (its pages are)
     const b = Buffer.alloc(16);
     fs.readSync(fd, b, 0, 16, 0);
-    return b.toString('latin1') === 'SQLite format 3\0';
+    return { size: fs.fstatSync(fd).size, head: b.toString('latin1') };
   } finally { fs.closeSync(fd); }
 }
+const isDatabase = (p) => { const { size, head } = begins(p); return size > 0 && size % 512 === 0 && head === 'SQLite format 3\0'; }; // (its pages are)
+// What SQLite keeps beside a database, by what it begins with too: "work-journal" beside "work" may be a folder of someone's.
+const SIDES = { '-journal': /^\xd9\xd5\x05\xf9\x20\xa1\x63\xd7/, '-wal': /^\x37\x7f\x06[\x82\x83]/, '-shm': /^\x18\xe2\x2d\0/ };
+const sides = (p) => Object.entries(SIDES).filter(([s, is]) => { try { return kind(p + s) === 'file' && is.test(begins(p + s).head); } catch (e) { return false; } }).map(([s]) => p + s);
 // Read while it's written, a database is part old, part new. SQLite's own backup waits for its turn, page by page.
 async function copyDatabase(from, to) {
   const { DatabaseSync, backup } = require('node:sqlite');
-  const db = new DatabaseSync(from, { readOnly: true, timeout: 10000 });
+  const db = new DatabaseSync(B(from), { readOnly: true, timeout: 10000 });
   try { await backup(db, to); } finally { db.close(); }
   const c = new DatabaseSync(to);
   try {
@@ -63,17 +69,18 @@ async function copyDatabase(from, to) {
     const said = c.prepare('pragma quick_check').get();
     if (Object.values(said)[0] !== 'ok') throw new Error('it’s broken');
   } finally { c.close(); }
-  fs.chmodSync(to, fs.statSync(from).mode & 0o777);
+  const s = fs.statSync(B(from));
+  fs.chmodSync(to, s.mode & 0o777); fs.utimesSync(to, s.atime, s.mtime);
 }
 // What websites keep (LevelDB): files that are only added to, and a list of them. Whole when no file came or went
 // meanwhile; a last line cut off is dropped when it's opened.
-const isStore = (names) => names.includes('CURRENT') && names.some((n) => n.startsWith('MANIFEST-'));
+const isStore = (d, names) => names.includes('CURRENT') && names.some((n) => n.startsWith('MANIFEST-')) && names.every((n) => ['file', ''].includes(kind(path.join(d, n))));
 function copyStore(from, to) {
-  const names = () => list(from).filter((n) => !/^(LOCK|LOG|LOG\.old)$/.test(n)).sort();
+  const names = () => list(from).sort();
   for (let i = 0; i < 50; i++) {
     const had = names();
     fs.rmSync(to, { recursive: true, force: true }); fs.mkdirSync(to, { mode: 0o700 });
-    try { for (const n of had) fs.copyFileSync(path.join(from, n), path.join(to, n)); } catch (e) { if (e.code === 'ENOENT') continue; throw e; }
+    try { for (const n of had) fs.copyFileSync(B(path.join(from, n)), B(path.join(to, n))); } catch (e) { if (gone(e)) continue; throw e; }
     if (had.join('/') === names().join('/')) return;
   }
   throw new Error('it kept changing');
@@ -83,43 +90,59 @@ async function copy() {
   if (kind(DATA) !== 'dir') throw new Error(`There’s no Pylon in ${home}.`);
   fs.rmSync(COPIES, { recursive: true, force: true }); fs.mkdirSync(COPIES, { mode: 0o700 });
   const leave = [], made = [], wrong = [], take = parts();
+  // Something of Pylon's that isn't right is said, and the backup isn't a good one. So is a database of anyone's that was
+  // in use all the while: taken as it is, it may be half old, half new. One that's broken anyway is taken so, and what's
+  // closed to this user (restic reads it): nothing of theirs writes in it.
+  const note = (p, e, more = '') => {
+    const broken = e.message === 'it’s broken' || e.code === 'EACCES' || [11, 26].includes(e.errcode & 255); // (SQLite's "corrupt" and "not a database")
+    if (inside(p, DATA) || p.includes('/.pylon/') || (!broken && !AGAIN.test(path.basename(p)))) wrong.push(`${T(path.relative(home, p))} (${e.message === 'not an error' ? 'it was in use' : e.message}${more})`);
+    else console.log(`Taken as it is: ${JSON.stringify(T(p))} (${e.message})`);
+  };
   const one = async (p, make) => {
-    const to = path.join(COPIES, String(made.length));
-    if (/[\r\n]/.test(p)) { console.log(`Taken as it is, for its name: ${JSON.stringify(p)}`); return; } // (restic's list has one on each line)
+    const to = path.join(COPIES, String(made.length)), cookies = path.basename(p) === 'Cookies' && inside(p, DATA);
+    // (In Pylon's data by name alone: what's beside its cookies has Claude's in it too.)
+    const beside = () => (inside(p, DATA) ? Object.keys(SIDES).map((s) => p + s) : sides(p));
     try { await make(p, to); } catch (e) {
       fs.rmSync(to, { recursive: true, force: true });
-      const cookies = path.basename(p) === 'Cookies' && inside(p, DATA); // (left out: they'd be with sign-ins that may not be copied)
-      if (cookies) leave.push(p, ...SIDES.map((s) => p + s));
-      // Still better as it is than no backup at all; but one of Pylon's is said, and the backup isn't a good one.
-      if (inside(p, DATA) || p.includes('/.pylon/')) wrong.push(`${path.relative(home, p)} (${e.message}${cookies ? ', so it’s left out' : ''})`);
-      else console.log(`Taken as it is: ${p} (${e.message})`);
+      if (!kind(p)) return; // gone meanwhile
+      if (cookies) leave.push(p, ...beside()); // (they'd be with sign-ins that may not be copied)
+      note(p, e, cookies ? ', so it’s left out' : '');
       return;
     }
     made.push(path.relative(home, p));
-    leave.push(p, ...SIDES.map((s) => p + s));
+    leave.push(p, ...beside());
   };
   const walk = async (d) => {
     const profile = d === DATA || path.dirname(d) === path.join(DATA, 'Partitions');
-    const names = list(d);
-    if (isStore(names)) return one(d, copyStore);
+    let names;
+    try { names = list(d); } catch (e) { return note(d, e); } // (restic may read it, but not its databases as they should be)
+    if (isStore(d, names)) return one(d, copyStore);
     for (const n of names) {
       const p = path.join(d, n), k = kind(p);
       if (p === COPIES) continue;
-      if ((profile && AGAIN.test(n)) || (d === DATA && OURS.has(n)) || k === 'other') leave.push(p);
+      if ((profile && AGAIN.test(n)) || (d === DATA && OURS.has(n))) leave.push(p);
       else if (k === 'dir') await walk(p);
       else if (k === 'file') await file(p);
     }
   };
   const file = async (p) => {
     let db = false;
-    try { db = isDatabase(p); } catch (e) { return; } // gone, or closed: restic says so
+    try { db = isDatabase(p); } catch (e) { if (!gone(e) && e.code !== 'ELOOP') note(p, e); return; }
     if (db) await one(p, copyDatabase);
   };
-  for (const p of take) { const k = kind(p); if (k === 'dir') await walk(p); else if (k === 'file') await file(p); else if (k === 'other') leave.push(p); }
-  // As restic reads them: names one after another with a zero between, and patterns, where these mean something.
-  fs.writeFileSync(path.join(COPIES, 'take'), take.map((p) => p + '\0').join(''));
-  fs.writeFileSync(path.join(COPIES, 'leave'), leave.map((p) => p.replace(/[\\*?[]/g, '\\$&').replace(/\$/g, '$$$$') + '\n').join(''));
-  fs.writeFileSync(path.join(COPIES, 'made.json'), JSON.stringify(made));
+  for (const p of take) { const k = kind(p); if (k === 'dir') await walk(p); else if (k === 'file') await file(p); }
+  // Two lists for restic: names one after another with a zero between, and patterns, one on a line, where some letters mean
+  // something and spaces at the end don't count. A name that can't be said there is never put in: it could stand for
+  // another, and that one would be missing. It's then in the backup as it is too, and its copy goes over it when it's put
+  // back. ("left" says the same by name, for backup-check.js, which looks whether anything else is missing.)
+  const can = (p) => !/[\r\n\ufffd]|[\s\u0085]$/.test(T(p)), sayable = leave.filter(can);
+  for (const p of leave) if (!can(p) && path.basename(p) === 'Cookies') wrong.push(`${JSON.stringify(T(path.relative(home, p)))} (its name can’t be left out, so its sign-ins are in it)`);
+  const write = (n, words) => fs.writeFileSync(path.join(COPIES, n), B(words));
+  write('take', take.map((p) => p + '\0').join(''));
+  write('left', sayable.map((p) => p + '\0').join(''));
+  write('leave', sayable.map((p) => p.replace(/[\\*?[]/g, '\\$&').replace(/\$/g, '$$$$') + '\n').join(''));
+  // (A name that isn't words: its bytes, in a list of one.)
+  fs.writeFileSync(path.join(COPIES, 'made.json'), JSON.stringify(made.map((p) => (T(p).includes('\ufffd') ? [B(p).toString('base64')] : T(p)))));
   if (wrong.length) console.log(`Not whole: ${wrong.join('; ')}`);
   fs.writeFileSync(path.join(COPIES, 'wrong'), wrong.join('; '));
   console.log(`${made.length} databases copied.`);
@@ -128,13 +151,15 @@ async function copy() {
 /* ---------- Put back ---------- */
 function put() {
   const made = JSON.parse(fs.readFileSync(path.join(COPIES, 'made.json'), 'utf8'));
-  made.forEach((rel, i) => {
-    const to = path.join(home, rel);
-    if (!inside(to, home)) throw new Error(`Not in ${home}: ${rel}`);
+  made.forEach((name, i) => {
+    const rel = Array.isArray(name) ? Buffer.from(name[0], 'base64').toString('latin1') : Buffer.from(name).toString('latin1');
+    const to = path.join(home, rel), copy = path.join(COPIES, String(i)), there = kind(to);
+    if (!inside(to, home)) throw new Error(`Not in ${home}: ${T(rel)}`);
+    if (there && there !== kind(copy)) return; // (something else took that name while the backup was made: that's newer)
     // (What a database had beside it belongs to the one before: opened with this one, it would break it.)
-    for (const s of ['', ...SIDES]) fs.rmSync(to + s, { recursive: true, force: true });
-    fs.mkdirSync(path.dirname(to), { recursive: true });
-    fs.renameSync(path.join(COPIES, String(i)), to);
+    for (const p of [to, ...sides(to)]) fs.rmSync(B(p), { recursive: true, force: true });
+    fs.mkdirSync(B(path.dirname(to)), { recursive: true });
+    fs.renameSync(copy, B(to));
   });
   fs.rmSync(COPIES, { recursive: true });
 }

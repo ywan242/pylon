@@ -5,7 +5,7 @@
 set -euo pipefail
 umask 077
 export HOME=/root PATH=/usr/sbin:/usr/bin:/sbin:/bin
-USER_=${PYLON_USER:-pylon} APP=${PYLON_APP:-/opt/pylon/current} STATE=${PYLON_BACKUP_STATE:-/var/lib/pylon-backup} KEYS=${PYLON_KEYS:-/etc/credstore.encrypted} SERVICE=${PYLON_SERVICE:-pylon}
+USER_=${PYLON_USER:-pylon} APP=${PYLON_APP:-/opt/pylon/current} STATE=${PYLON_BACKUP_STATE:-/var/lib/pylon-backup} KEYS=${PYLON_KEYS:-/etc/credstore.encrypted} SERVICE=${PYLON_SERVICE:-pylon} UNIT=${PYLON_BACKUP_UNIT:-pylon-backup}
 export RESTIC_REPOSITORY=${PYLON_BACKUPS:-/var/backups/pylon}
 which=latest over=''
 while [ $# -gt 0 ]; do case $1 in --which) which=${2:?which one?}; shift 2 ;; --over) over=1; shift ;; *) sed -n '2,4p' "$0"; exit 2 ;; esac; done
@@ -17,18 +17,12 @@ if [ -z "$over" ]; then
   for d in "$home/.config/Pylon" "$home/Pylon"; do [ -z "$(ls -A "$d" 2>/dev/null)" ] || die "there’s a Pylon with data here ($d). With --over it’s moved aside, and kept."; done
 fi
 
-mkdir -p "$STATE"; chmod 755 "$STATE"
-exec 7>"$STATE/lock"; flock -n 7 || die "a backup is being made just now, or put back. Try again when it’s done."
-
-# (One that was broken off left these open to agents, who are that user.)
-for d in "$home".before-*; do [ ! -d "$d" ] || chown root: "$d"; done
-
 run=$(mktemp -d /run/pylon-restore.XXXXXX) # (in memory: the keys are never on the disk as they are)
-stopped='' moving=''
+alone='' stopped='' moving=''
 end() {
   local code=$?
   rm -rf "$run"
-  [ "$code" = 0 ] && return
+  [ "$code" = 0 ] || [ -z "$alone" ] && return # (not alone: what's beside the home folder is another's)
   if [ -n "$moving" ]; then chown root: "$before" 2>/dev/null || true; echo "It stopped halfway. What was here is in $before. Pylon isn’t started, and won’t be when the machine starts again. Run this again, with --over: the backup is as it was." >&2
   else rm -rf "$new"; [ -z "$stopped" ] || systemctl start "$SERVICE" || true; fi
 }
@@ -38,7 +32,22 @@ if [ -t 0 ]; then read -rsp "The backup’s key: " key; echo; else read -r key |
 printf '%s' "$key" > "$run/backup-key"; unset key
 export RESTIC_PASSWORD_FILE=$run/backup-key RESTIC_CACHE_DIR=$run/cache
 
-restic cat config >/dev/null 2>"$run/errors" || die "the backups in $RESTIC_REPOSITORY don’t open: $(tail -n 1 "$run/errors")"
+restic cat config --no-lock >/dev/null 2>"$run/errors" || die "the backups in $RESTIC_REPOSITORY don’t open: $(tail -n 1 "$run/errors")"
+# One at a time. A backup at work is ended (only now, with the right key): it's of the Pylon that goes, and it may stand
+# still. What it had locked in the backups is cleared.
+mkdir -p "$STATE"; chmod 755 "$STATE"
+exec 7>"$STATE/lock"
+if ! flock -n 7; then
+  [ "$(systemctl is-active "$UNIT")" = activating ] || die "one is being put back already."
+  echo "A backup was being made: it’s ended."
+  systemctl stop "$UNIT"
+  flock -w 30 7 || die "a backup is being made, and couldn’t be ended."
+fi
+alone=1
+restic unlock -q --remove-all 2>/dev/null || true
+# (One that was broken off left these open to agents, who are that user.)
+for d in "$home".before-*; do [ ! -d "$d" ] || chown root: "$d"; done
+
 restic snapshots --json --host pylon "$which" > "$run/shot" 2>"$run/errors" || die "there’s no such backup: $(tail -n 1 "$run/errors")"
 id=$(jq -r '.[-1].id? // empty' "$run/shot") sealed=$(jq -r '[.[-1].tags[]? | select(test("^key-[0-9a-f]{64}$"))][0] // empty | ltrimstr("key-")' "$run/shot")
 [ -n "$id" ] || die "there’s no such backup there."

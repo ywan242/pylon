@@ -6,7 +6,21 @@ and only what changed. Kept: 7 days, 4 weeks, 6 months. By hand: `systemctl star
 How it went is in its log (`journalctl -u pylon-backup`) and in `/var/lib/pylon-backup/last.json`: `ok`, `why` not, `when`,
 `good` (when the last good one was), `size`, `added`. It says "not ok" before it begins, so one that's cut off never
 leaves yesterday's yes; `pylon-backup-failed` says it for one that couldn't start. Whoever shows it: also look at how old
-`good` is, as a machine that's off says nothing. One that misses something of Pylon's is made all the same, and not ok.
+`good` is, as a machine that's off says nothing. One that misses something is made all the same, and not ok.
+
+## Is all of it in there
+
+Names are anyone's (an agent's, an old zip's), and one list says to restic what to leave out. So a name could once leave out
+others: a line break in it made a line of its own. Two things against that, each enough by itself:
+
+- What can't be said in that list (a line break, a space at the end, bytes that aren't letters) never goes in it. It's then
+  in the backup as it is, and a database's good copy goes over it when it's put back.
+- `backup-check.js` compares what was in the home folder just before and after with what restic says is in the backup,
+  name by name. Missing and not left out on purpose: not ok, with its name. It doesn't ask why, so it finds other causes too.
+  What came, went or was replaced meanwhile is no fault. It looks at names, not at what's in the files: restic says which it
+  couldn't read.
+
+What runs as that user can be made to stand still by that user, so it has a time limit (copying the databases: an hour).
 
 ## What's in it (`server/backup-parts.js`)
 
@@ -15,6 +29,7 @@ leaves yesterday's yes; `pylon-backup-failed` says it for one that couldn't star
 - Of Claude Code, Codex and Antigravity only their conversations, memories and skills, by name. Never a sign-in, their
   settings (a key may be in them), or the cookies of Claude's and OpenAI's websites: after putting one back, the person
   signs in to those again. Google's cookies are in it, as Gmail's are the same.
+- Of any database in use all the while, so that no good copy could be made: as it is, and the backup isn't ok.
 - Not: caches, sockets, locks, other hidden files (`~/.ssh`, `~/.bashrc`).
 
 Copied while they're written, databases break. So those are copied first, to `~/.config/Pylon/backup-copies` (closed to
@@ -34,7 +49,7 @@ link while it's read: root once put `/etc/shadow` and the backup's own key in a 
 - restic's key comes in by its input there, never in a variable: restic puts variables into the patterns of what to leave,
   and repeats a bad one in its error. That list is the user's, and so is the error, in `last.json`.
 - One at a time: backup and restore hold the same lock (`lock` in its state folder), so what a cut-off one left locked in
-  the backups is cleared by the next.
+  the backups is cleared by the next. `restore.sh` ends a backup that's at work, once its key has opened the backups.
 - `restore.sh` puts back only what's in the home folder, and is that user for all it does there. To try the vault's key,
   `backup-parts.js opens` takes the key as root, then becomes that user before it opens a file.
 
