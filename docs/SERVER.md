@@ -23,7 +23,11 @@ gives it out on Linux, so its callers don't know the difference.
   which writes only where Pylon's user can: the home folder, temp, disks.
 - A helper's own folders are known by their number (`number`, `LOOK`): a mount follows a link put in a folder's place.
 - A path that isn't there can't be closed. `~/.ssh` is made first; others are left out until the next turn.
-- Not made there yet: pictures and sounds (`src/maker.js`). It refuses, and says so.
+- What makes a picture or a sound for an agent (`src/maker-linux.js`) gets that agent's words, so its box begins with nothing
+  and has only what's put in: `/usr`, a few files of `/etc`, Codex's program, its working folder and a home made for that
+  one time. The network is open, as on a Mac: what listens on the server itself is as near as it is there. Its copy of the sign-in lacks what
+  renews it: Codex renews it before, outside (`fresh`). A picture is taken out only from where it really is, and only when
+  it is one. Gemini isn't there yet.
 
 ## The screen
 
@@ -51,11 +55,12 @@ what kind it is by its first bytes. It needs of Ubuntu: `imagemagick libheif-plu
 ## Tools: `src/setup-linux.js`
 
 git, python3, gh, rg and jq come with the server (`server/packages`): only root puts them in, and nobody has Homebrew
-there. A missing one says so. ffmpeg is fetched when a task needs it, as a build of its own (Ubuntu's brings 96 packages).
+there. A missing one says so. ffmpeg is fetched when a task needs it, as a build of its own (Ubuntu's brings 96 packages); a sound as .m4a needs it
+(`src/sound-linux.js`).
 
 ## What agents are told: `src/server-words.js`
 
 Their instructions and pyl's helps are written for a Mac. That file has, for each place that isn't true here, the words
 it takes on a server (no Homebrew, Keychain or `open`; the data folder is `~/.config/Pylon`). On a Mac they're given out as
 they are. `scripts/check-server-words.js` (in `npm run check`) fails when one no longer fits, or a Mac's word comes
-without one. Something that begins to work here (pictures and sounds, `src/maker.js`): take its lines out there too.
+without one. Something that begins to work here: take its lines out there too.

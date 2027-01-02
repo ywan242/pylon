@@ -13,7 +13,6 @@ const PUT = {
     ['(~/Library/Application Support/Pylon: the vault, sign-ins)', '(~/.config/Pylon: the vault, sign-ins)'],
     ['other workspaces\' folders, and writing in ~/.ssh or the Keychain.', 'other workspaces\' folders, what the AI programs are signed in with, and writing in ~/.ssh.'],
     ['(a sudo password, an interactive sign-in)', '(an interactive sign-in)'],
-    ['- A picture (a photo, art, a product shot): `pyl image make`; code only for diagrams and charts, or when asked. A sound: `pyl sound make`. 3D models,', '- Pictures and sounds can\'t be made on a server yet: use the user\'s own, or free ones. Diagrams and charts: code. 3D models, pictures,'],
     ['never cron or launchd', 'never cron or systemd'],
   ],
   // SETUP_SYSTEM (src/instructions-main.js)
@@ -21,11 +20,13 @@ const PUT = {
   // pyl help, then pyl <area> help (src/pylon.js)
   map: [
     ['developer tools on this Mac', 'developer tools on this server'],
-    ['make a picture, or change one (pyl image help)', 'pictures: not on a server yet'],
-    ['a sound: an effect, music, speech (pyl sound help)', 'sounds: not on a server yet'],
   ],
-  image: [['pyl image — pictures, made with', 'pyl image — not on a server yet: it refuses. Elsewhere: pictures, made with']],
-  sound: [['pyl sound — sounds, made with', 'pyl sound — not on a server yet: it refuses. Elsewhere: sounds, made with']],
+  image: [
+    ['the user\'s own ChatGPT (OpenAI) or Google (Nano Banana) sign-in.', 'the user\'s own ChatGPT sign-in (OpenAI). Google\'s (Nano Banana) isn\'t on a server yet.'],
+    ['[--like <picture>] [--out <file>] [--with openai | nanobanana]', '[--like <picture>] [--out <file>]'],
+    ['[--in-place] [--out <file>] [--with openai | nanobanana]', '[--in-place] [--out <file>]'],
+  ],
+  sound: [['whether it\'s ready', 'whether it\'s ready. An .m4a needs ffmpeg\n                                             (pyl tools install ffmpeg)']],
   move: [['Run it on the Mac that\'s connected', 'Run it in the Pylon that\'s connected']],
   devices: [['the user\'s other Macs and phones that use', 'the user\'s Macs and phones that use'], ['on another Mac (a laptop)', 'on a Mac (a laptop)']],
   tools: [
@@ -39,7 +40,6 @@ const PUT = {
                                              asking; it waits until done. Ubuntu's packages (apt) only
                                              root installs, and you aren't: put it in a folder instead:`],
     ['so the next Mac gets it too (--install "brew install ffmpeg")', 'so the next machine gets it too (--install "uv tool\n                                             install yt-dlp")'],
-    ['(Studio, pyl image, code)', '(Studio, code)'],
   ],
   products: [[`[--web [/<path>]]
                                              a program with a window; or with --web, one that serves
