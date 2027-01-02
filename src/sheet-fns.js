@@ -286,10 +286,36 @@ module.exports = function sheetFns({ FormulaError, val, flat, parseInput }) {
       return fn(get(range), get(crit === null ? 0 : crit), s === undefined || s === null ? undefined : get(s));
     };
   }
+  // SUBTOTAL and AGGREGATE: one of these by its number. A cell with one of the two in it is left out (a total over
+  // subtotals counts nothing twice), and AGGREGATE leaves out errors too when its option says so.
+  const count = (a) => a.value[0].filter((v) => typeof v === 'number').length, filled = (a) => a.value[0].filter((v) => !blank(v)).length;
+  const BY = [null, F.AVERAGE, count, filled, F.MAX, F.MIN, F.PRODUCT, F.STDEV, F.STDEVP, F.SUM, F.VAR, F.VARP, F.MEDIAN, F.MODE, F.LARGE, F.SMALL, F.PERCENTILE, F.QUARTILE, F['PERCENTILE.EXC'], F['QUARTILE.EXC']];
+  const cells = (c, args, nested, errors) => {
+    const out = [];
+    for (const a of args.flatMap((x) => (x && x.refs) || [x])) {
+      const v = c.retrieveRef(a), r = nested && refOf(a), not = r ? c.subtotals(r.sheet).filter((t) => t.row >= r.from.row && t.row <= r.to.row && t.col >= r.from.col && t.col <= r.to.col) : [];
+      const G = Array.isArray(v) ? v.map((x) => (Array.isArray(x) ? x : [x])) : [[v]];
+      const skip = new Set(not.map((t) => `${t.row - r.from.row},${t.col - r.from.col}`));
+      G.forEach((row, i) => row.forEach((x, j) => { if (!(errors && isE(x)) && !(skip.size && skip.has(`${i},${j}`))) out.push(x); }));
+    }
+    return { value: [out], isArray: true };
+  };
+  ctx.SUBTOTAL = (c, which, ...refs) => {
+    try { const n = numIn(c)(which, 0), k = n > 100 ? n - 100 : n; return k >= 1 && k <= 11 && refs.length ? BY[k](cells(c, refs, true, false)) : N.VALUE; } catch (e) { if (isE(e)) return e; throw e; }
+  };
+  ctx.AGGREGATE = (c, which, option, ...refs) => {
+    try {
+      const k = numIn(c)(which, 0), o = numIn(c)(option, 0), nth = k >= 14;
+      if (k < 1 || k > 19 || o < 0 || o > 7 || refs.length < (nth ? 2 : 1)) return N.VALUE;
+      const at = nth ? c.retrieveRef(refs[1]) : null;
+      return BY[k](cells(c, nth ? refs.slice(0, 1) : refs, o < 4, [2, 3, 6, 7].includes(o)), ...(nth ? [{ value: at, isArray: Array.isArray(at) }] : []));
+    } catch (e) { if (isE(e)) return e; throw e; }
+  };
   // How the parser calls these: with values, not its own context; OFFSET with the reference itself.
-  const ready = (p) => {
+  const ready = (p, subtotals) => {
+    p.subtotals = subtotals;
     const ours = new Set(Object.keys(F));
-    p.funsNeedContextAndNoDataRetrieve = p.funsNeedContextAndNoDataRetrieve.filter((n) => !ours.has(n)).concat('OFFSET');
+    p.funsNeedContextAndNoDataRetrieve = p.funsNeedContextAndNoDataRetrieve.filter((n) => !ours.has(n)).concat('OFFSET', 'SUBTOTAL', 'AGGREGATE');
     p.funsNeedContext = p.funsNeedContext.filter((n) => !ours.has(n));
     return p;
   };

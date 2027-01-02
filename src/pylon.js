@@ -4923,9 +4923,9 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     }
     if (sub === 'add') {
       const text = pos.join(' ');
-      let f = text ? api.parse(text) : { title: '', start: '', end: '', allDay: false, repeat: '', agent: false };
+      let f = text ? api.parse(text, !!flag('--at')) : { title: '', start: '', end: '', allDay: false, repeat: '', agent: false };
       if (flag('--title')) f.title = flag('--title');
-      if (f.bad && !flag('--at')) return { out: `There’s no ${f.bad}.`, code: 64 };
+      if (f.bad) return { out: `There’s no ${f.bad}.`, code: 64 };
       if (flag('--at')) { f.start = moment(flag('--at'), '--at'); f.allDay = !/T/.test(f.start); f.end = ''; }
       if (!f.start) return { out: `When is it? pyl calendar add "${f.title || '<what>'}" --at "YYYY-MM-DD HH:MM", or --at YYYY-MM-DD for a whole day.`, code: 64 };
       if (flag('--end')) f.end = moment(flag('--end'), '--end', f.start);
