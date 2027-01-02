@@ -126,6 +126,9 @@ class Share extends EventEmitter {
        keep(ws, item, key, text, by)          (optional) keeps that other version
        saved(ws, item) → bool                 (optional) waits until it's on disk as it is now
        loose(ws, item) → bool                 (optional) its file doesn't keep all of it
+       light(key, value) → value              (optional) what's kept of it here once it's in its file (a picture: not itself)
+       late(key) → bool                       (optional) goes after the rest: large, and the rest says something without it
+       weigh(key, value) → number             (optional) how much of it went, for one kept light
      } and calls changed(app, ws, item, by) when one of its things changes here. */
   register(app, adapter) { this.apps.set(app, adapter); }
   find(app, ws, item) { for (const s of this.S.values()) if (s.app === app && s.ws === ws && s.item === item && !s.gone && !s.ending) return s; return null; }
@@ -134,6 +137,14 @@ class Share extends EventEmitter {
     const s = this.find(app, ws, item);
     if (!s) return null;
     return { share: s.id, owner: s.role === 'owner' ? '' : s.from, role: s.role === 'owner' ? 'owner' : s.write ? 'edit' : 'view', people: this.people(s).length };
+  }
+  // What a note's pictures and files are as it's shared (note-files.js): null, it isn't.
+  notesFiles(ws, item) {
+    const s = this.find('notes', ws, item);
+    if (!s) return null;
+    const files = {};
+    for (const [k, x] of Object.entries(s.state)) if (k.startsWith('f:') && x.v) files[k.slice(2)] = x.v;
+    return { mine: s.role === 'owner', files, text: String((s.state.text || {}).v || ''), coming: (l) => Object.values(s.pieces || {}).some((p) => p.k === 'f:' + l) };
   }
   lockOf(app, ws, item) { const s = this.find(app, ws, item); return s && !this.canEdit(s) ? `${s.from} shared this to view. Make a copy to change it.` : ''; }
   people(s) {
@@ -244,6 +255,7 @@ class Share extends EventEmitter {
     const { log } = await this.api(s, 'GET', '/m?after=0');
     for (const m of log) this.take(s, m, true);
     s.item = await a.create(ws, info.title, this.values(s), info.from);
+    this.lighten(s, Object.keys(s.state));
     this.S.set(s.id, s);
     if (s.app !== 'apps') { try { s.seen = this.marks(s, await a.read(ws, s.item)); } catch (e) { /* as it's read next */ } this.note(s); }
     this.save(s);
@@ -336,9 +348,13 @@ class Share extends EventEmitter {
       const op = this.textOp(s, k);
       if (op) send.push(op);
     }
-    this.put(s, send, by);
+    const a = this.apps.get(s.app), late = a.late ? send.filter(([k]) => a.late(k)) : [];
+    this.put(s, late.length ? send.filter((x) => !late.includes(x)) : send, by);
+    if (late.length) this.put(s, late, by);
+    this.lighten(s, late.map(([k]) => k));
     return ops.length;
   }
+  lighten(s, keys) { const a = this.apps.get(s.app); if (a.light) for (const k of keys) if (s.state[k]) s.state[k].v = a.light(k, s.state[k].v); }
   // A text's own record (see the top); nothing for the rest.
   textOf(s, k) {
     const a = this.apps.get(s.app);
@@ -477,8 +493,8 @@ class Share extends EventEmitter {
   waits(s) { return !!s.failed && Date.now() < s.makeAt; }
   // Something big goes, where there was no room: worth another try before its time.
   frees(s, k, v) {
-    const was = s.failed && s.state[k];
-    return !!was && was.v !== null && JSON.stringify(was.v === undefined ? null : was.v).length - JSON.stringify(v === undefined ? null : v).length > SMALL;
+    const was = s.failed && s.state[k], a = this.apps.get(s.app);
+    return !!was && was.v !== null && ((a && a.weigh && a.weigh(k, was.v)) || JSON.stringify(was.v === undefined ? null : was.v).length) - JSON.stringify(v === undefined ? null : v).length > SMALL;
   }
   makeSoon(s) {
     if (!s.failed || s.role !== 'owner') return;
@@ -558,7 +574,7 @@ class Share extends EventEmitter {
     // (whole: come already. A sender that was cut off may send its last ones twice.)
     if (p && p.id && !(s.whole || []).includes(p.id) && p.of > 0 && p.of < 10000 && p.i >= 0 && p.i < p.of) {
       const got = (s.pieces = s.pieces || {})[p.id] || (s.pieces[p.id] = {});
-      got[p.i] = String(p.d);
+      got[p.i] = String(p.d); if (p.i === 0) Object.defineProperty(got, 'k', { value: p.k, enumerable: false });
       if (Object.keys(got).length === p.of) {
         delete s.pieces[p.id];
         s.whole = (s.whole || []).concat(p.id).slice(-50);
@@ -628,6 +644,7 @@ class Share extends EventEmitter {
     if (a.exists && !a.exists(s.ws, s.item)) return;
     try { await a.write(s.ws, s.item, this.values(s), got.by ? `${got.name} · ${got.by}` : got.name, got.keys); }
     catch (e) { console.error('Sharing:', e.message); return; }
+    this.lighten(s, got.keys);
     if (s.app === 'apps') return;
     // Now it reads as they made it: that's no edit of ours. One made here meanwhile still is.
     try {

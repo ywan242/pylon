@@ -31,6 +31,7 @@ const SV = require('./services');
 const { makeHandover } = require('./handover');
 const CC = require('./cli-check');
 const PIECES = require('./pieces');
+const NF = require('./note-files');
 // How messages that came while it works are put to the agent.
 const inboxWords = (text) => `[New message(s) while you work. Read them now and take them into account in what you do next (change course if they ask; answer messages from agents as they say):]\n${text}`;
 // The approval's outcome, and on ctx whether it was a no or no answer (the card ran out of time).
@@ -159,14 +160,20 @@ shows beside it. For many notes at once, or edits these commands don't do, edit 
                                              # heading). Write them with any tool; Pylon shows each change
 
   pyl notes list [--folder <f>] [--json]     every note: title, folder, last edit, its path
-  pyl notes read <note> [--out <file>]       a note's Markdown (<note>: its title or path; two
-                                             of one title: its path)
+  pyl notes read <note> [--out <file>]       a note's Markdown, and the pictures and files in it with
+                                             where they are (<note>: its title or path; two of one
+                                             title: its path)
   pyl notes search "<words>"
   pyl notes new "<title>" [--folder <f>] [--text "…" | --file <f.md>]
   pyl notes edit <note> (--text "…" | --file <f.md>)   replace it all, or only a part:
       … --after "<heading>"                 add after that heading's section
       … --section "<heading>"               replace that section (heading included)
   pyl notes append <note> (--text "…" | --file <f.md>)
+  pyl notes attach <note> <file>…            put pictures and files in it (copies: the originals stay):
+                                             a picture shows in the text, a file is a row that opens.
+                                             At the end, or --after "<heading>" (its section), or
+                                             --under "<words>" (the paragraph, list or table with them);
+                                             --name "<what it's called there>"
   pyl notes open <note> [--asked]            show it beside the conversation (--asked: in front,
                                              as the user asked you to open it)
   pyl notes shot <note>                      a screenshot: read the PNG it prints
@@ -3167,7 +3174,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   /* ---------- Notes: pyl notes ---------- */
   // The user's notes (the Notes app): Markdown files Pylon keeps. In a task, the note an agent
   // writes shows beside it.
-  const NOTES_USAGE = 'pyl notes list | read <note> | search "<words>" | new "<title>" [--folder <f>] [--text "…" | --file <f.md>] | edit <note> (--text "…" | --file <f.md>) [--after "<heading>" | --section "<heading>"] | append <note> (--text | --file) | open <note> | shot <note> | export <note> --as pdf|docx|md|html [--out <file>] | delete <note>';
+  const NOTES_USAGE = 'pyl notes list | read <note> | search "<words>" | new "<title>" [--folder <f>] [--text "…" | --file <f.md>] | edit <note> (--text "…" | --file <f.md>) [--after "<heading>" | --section "<heading>"] | append <note> (--text | --file) | attach <note> <file>… [--after "<heading>" | --under "<words>"] [--name "…"] | open <note> | shot <note> | export <note> --as pdf|docx|md|html [--out <file>] | delete <note>';
   const notesApp = () => conns.list().find((c) => c.kind === 'app' && c.app === 'notes') || null;
   // A heading's section: from its line to the next heading of the same level or higher.
   function sectionOf(lines, heading) {
@@ -3202,12 +3209,19 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     };
     const ago = (t) => { const s = (Date.now() - t) / 1000; return s < 60 ? 'now' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' d ago'; };
     const shown = (rel) => { if (ctx.task && o.notesUi) o.notesUi.open(rel, ctx); };
+    // may: what this agent can read, for a picture it names by its path.
+    const cause = { task: ctx.task, trigger: ctx.trigger, may: (p) => mayReach(p, ctx) };
+    // Pictures it wrote by where they are: what came of them.
+    const took = (text, rel) => {
+      const l = NF.links(text).filter((x) => x.pic && /^(?:file:|~?\/)/.test(x.to)), now = l.length ? store.read(rel) : '', not = l.filter((x) => now.includes(`](${x.to})`));
+      return !l.length ? '' : `${l.length > not.length ? ` ${l.length - not.length === 1 ? 'The picture was' : `${l.length - not.length} pictures were`} copied beside it, into files/.` : ''}${not.length ? ` Not a picture you can read: ${not.map((x) => x.to).join(', ')}.` : ''}`;
+    };
     try {
       // Direct editing: the notes are Markdown files, which an agent
       // may write with any tool (Pylon notices each edit, shows it and names the agent).
       if (sub === 'files') {
-        store.editing = { who, task: ctx.task, trigger: ctx.trigger, until: Date.now() + 2 * 3600000 };
-        return { out: `${store.dir}\n\nEach note is a .md file (folders are subfolders; its title is its first # heading). Edit, add, move or rename them with any tool; Pylon shows each change as you make it. Leave .pylon/ alone (Pylon's own: the trash, who edited what), so skip it when you go through the folder. To delete one, use pyl notes delete (it goes to the trash).`, code: 0 };
+        store.editing = { who, task: ctx.task, trigger: ctx.trigger, may: cause.may, until: Date.now() + 2 * 3600000 };
+        return { out: `${store.dir}\n\nEach note is a .md file (folders are subfolders; its title is its first # heading). Edit, add, move or rename them with any tool; Pylon shows each change as you make it. A picture or file in one lies in the folder files beside it: ![Shop front](files/shop.jpg), [Prices.pdf](files/prices.pdf). A picture from elsewhere on this Mac can be written by its path: Pylon copies it there and changes the path; or pyl notes attach puts either in. Leave .pylon/ alone (Pylon's own: the trash, who edited what), so skip it when you go through the folder. To delete one, use pyl notes delete (it goes to the trash).`, code: 0 };
       }
       if (sub === 'list' || sub === 'ls') {
         const folder = valueOf(rest, '--folder');
@@ -3220,7 +3234,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         const rel = find();
         const out = valueOf(rest, '--out');
         if (out) { const p = outPath(out, ctx); fs.writeFileSync(p, store.read(rel)); return { out: `Saved ${rel} to ${p}`, code: 0 }; }
-        return { out: `${rel}\n\n${store.read(rel)}`, code: 0 };
+        const text = store.read(rel), has = NF.told(store, rel, text);
+        return { out: `${rel}\n\n${text}${has ? `\n${has}` : ''}`, code: 0 };
       }
       if (sub === 'search' || sub === 'find') {
         if (!pos.join('').trim()) return { out: 'pyl notes search "<words>"', code: 64 };
@@ -3230,9 +3245,9 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if (sub === 'new' || sub === 'add') {
         if (!pos[0]) return { out: 'pyl notes new "<title>" [--folder <f>] [--text "…" | --file <f.md>]', code: 64 };
         const text = body() || '';
-        const rel = store.create(pos[0], valueOf(rest, '--folder') || '', text, who, { task: ctx.task, trigger: ctx.trigger });
+        const rel = store.create(pos[0], valueOf(rest, '--folder') || '', text, who, cause);
         shown(rel);
-        return { out: `Added ${rel}.`, code: 0 };
+        return { out: `Added ${rel}.${took(text, rel)}`, code: 0 };
       }
       if (sub === 'edit' || sub === 'append') {
         const rel = find();
@@ -3251,9 +3266,19 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
           else lines.splice(s.at, s.end - s.at, ...piece, '');
           next = lines.join('\n').replace(/\n{3,}/g, '\n\n');
         } else next = text;
-        store.write(rel, next, who, { task: ctx.task, trigger: ctx.trigger });
+        store.write(rel, next, who, cause);
         shown(rel);
-        return { out: `Saved ${rel}.`, code: 0 };
+        return { out: `Saved ${rel}.${took(text, rel)}`, code: 0 };
+      }
+      if (sub === 'attach' || sub === 'picture') {
+        const rel = find(), list = pos.slice(1), name = valueOf(rest, '--name'), at = { after: valueOf(rest, '--after'), under: valueOf(rest, '--under') };
+        if (!list.length) return { out: 'pyl notes attach <note> <file>… [--after "<heading>" | --under "<words>"] [--name "<what it\'s called there>"]', code: 64 };
+        const old = store.read(rel), from = list.map((f) => inPath(f, ctx));
+        if (NF.insert(old, '', at) === null) return { out: at.after !== undefined ? `“${rel}” has no heading “${at.after}”. Its headings: ${old.split('\n').filter((l) => /^#{1,6}\s/.test(l)).map((l) => l.replace(/^#+\s*/, '')).join(' · ') || 'none'}` : `“${rel}” doesn't say “${at.under}”.`, code: 64 };
+        const put = from.map((f) => NF.put(store, rel, { file: f }, list.length === 1 ? name : ''));
+        store.write(rel, NF.insert(store.read(rel), put.map(NF.line).join('\n\n'), at), who, cause);
+        shown(rel);
+        return { out: `Put in ${rel}:\n${put.map((x) => `  ${NF.line(x)}  (${x.pic ? 'picture' : 'file'}, ${NF.sizeOf(x.size)})`).join('\n')}`, code: 0 };
       }
       if (sub === 'open' || sub === 'show') {
         const rel = find();

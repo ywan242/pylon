@@ -2,10 +2,11 @@
 // Notes, Pylon's first app: Markdown files in ~/Pylon/Notes (folders are subfolders), kept on
 // this Mac. What the files can't say lives in .pylon/notes.json beside them: who edited a note
 // last. People and agents can also edit the files directly; a change from outside Pylon is
-// noticed and shown.
+// noticed and shown. Pictures and files in one: note-files.js.
 const fs = require('fs');
 const KEEP = require('./keep');
 const { mergeText } = require('./merge-text');
+const NF = require('./note-files');
 const path = require('path');
 const { EventEmitter } = require('events');
 
@@ -28,6 +29,8 @@ class Notes extends EventEmitter {
     try { fs.rmSync(path.join(dir, SELF, 'before'), { recursive: true, force: true }); } catch (e) { /* none */ }
     this.gone = new Set(); // deleted by you while Pylon ran: a late save doesn't bring one back
     this.known = new Set(this.list().map((n) => n.rel)); // there when Pylon last looked
+    // Moved while Pylon was closed: what was in them comes along.
+    for (const rel of this.known) try { NF.settle(this, rel, this.read(rel)); } catch (e) { /* as it is */ }
     this.ours = new Map(); // rel → when Pylon itself last wrote it (so the watcher can tell)
     this.watch();
   }
@@ -99,6 +102,10 @@ class Notes extends EventEmitter {
     const s = text !== undefined ? summary(text, rel) : { title: path.basename(rel, '.md') };
     this.emit('event', name, { rel, title: s.title, folder: path.dirname(rel) === '.' ? '' : path.dirname(rel), by: by || YOU, task: (cause && cause.task) || '', trigger: (cause && cause.trigger) || '', ...(outside ? { outside: true } : {}) });
   }
+  // The pictures and files in one (note-files.js), by their links.
+  held(rel) { return NF.held(this, rel, this.read(rel)); }
+  // It's back where it was (from the trash, by Undo): with what was in it.
+  back(rel) { NF.settle(this, rel, this.read(rel)); this.known.add(rel); this.saveMeta(); this.emit('change', rel); }
   // Writing: by the user (the editor) or by an agent.
   // shared: a change from someone it's shared with, which goes in even when it's locked here.
   write(rel, text, by, cause, shared) {
@@ -108,17 +115,21 @@ class Notes extends EventEmitter {
     const m = this.info(rel);
     const existed = fs.existsSync(p);
     fs.mkdirSync(path.dirname(p), { recursive: true });
+    if (!shared && cause && cause.may) text = NF.takeIn(this, rel, text, cause.may, this.said(rel));
     KEEP.write(p, String(text));
     this.gone.delete(rel);
     this.ours.set(rel, Date.now());
     Object.assign(m, { by: by || YOU, at: Date.now() });
     if (by && by !== YOU) { m.agent = true; m.lastAgent = by; } // the last agent's stays when you type: comments go to it
+    if (NF.remember(this, rel, text).length) NF.settle(this, rel, text);
     this.saveMeta();
     this.known.add(rel);
     this.emit('change', rel);
     this.happened(existed ? 'note.changed' : 'note.created', rel, by, cause, String(text));
     return rel;
   }
+  // What others it's shared with may have written in it: no file is taken in for a path in that.
+  said(rel) { const s = this.shareOf ? this.shareOf(rel) : null; return s ? s.text : ''; }
   // The user's text, from the page they write it on. base: the text the page began from. Changed by
   // someone else since (an agent, another editor): both changes go in, words on the same line
   // too; where both rewrote the same long part the user's stays, and the other version is kept as a
@@ -160,20 +171,32 @@ class Notes extends EventEmitter {
     const to = path.join(this.dir, SELF, 'trash', `${Date.now()}-${rel.replace(/[\\/]/g, '__')}`);
     fs.mkdirSync(path.dirname(to), { recursive: true });
     fs.renameSync(p, to);
+    NF.gone(this, rel, was, to);
     delete this.meta.files[rel];
     this.known.delete(rel);
     this.saveMeta();
     this.emit('change', rel);
     this.happened('note.deleted', rel, by, cause, was);
   }
+  // An agent wrote the file itself, with a picture by where it is on this Mac: taken in, as through its commands. Of one
+  // that didn't ask (pyl notes files), only those in the workspace's own folder.
+  takeIn(rel, text, now) {
+    if (this.lockOf && this.lockOf(rel)) return text;
+    const ws = KEEP.real(path.dirname(this.dir)), may = (now && now.may) || ((p) => { const r = KEEP.real(p); return r.startsWith(ws + path.sep) ? r : ''; });
+    const t = NF.takeIn(this, rel, text, may, this.said(rel)), p = this.full(rel);
+    if (t === text || fs.readFileSync(p, 'utf8') !== text) return text;
+    KEEP.write(p, t);
+    this.ours.set(rel, Date.now());
+    return t;
+  }
   search(words) {
     const q = String(words || '').toLowerCase().split(/\s+/).filter(Boolean);
     if (!q.length) return [];
     return this.list().map((n) => {
-      const text = this.read(n.rel).toLowerCase();
+      const all = NF.words(this.read(n.rel)), text = all.toLowerCase();
       if (!q.every((w) => text.includes(w) || n.title.toLowerCase().includes(w))) return null;
       const at = text.indexOf(q[0]);
-      return Object.assign({}, n, { hit: this.read(n.rel).slice(Math.max(0, at - 60), at + 120).replace(/\s+/g, ' ').trim() });
+      return Object.assign({}, n, { hit: all.slice(Math.max(0, at - 60), at + 120).replace(/\s+/g, ' ').trim() });
     }).filter(Boolean);
   }
   // Changes made outside Pylon (another editor, or an agent writing the file itself).
@@ -182,7 +205,13 @@ class Notes extends EventEmitter {
     const changed = new Set();
     try {
       this.watcher = KEEP.watch(this.dir, { recursive: true }, (ev, name) => {
-        if (!name || name.split(path.sep).some((s) => s.startsWith('.')) || !/\.md$/i.test(name)) return;
+        if (!name || name.split(path.sep).some((s) => s.startsWith('.'))) return;
+        // A picture or file beside notes, put there or changed: those that have it show it.
+        if (!/\.md$/i.test(name)) {
+          const d = path.dirname(name);
+          if (path.basename(d) === NF.DIR) for (const [rel, m] of Object.entries(this.meta.files)) if (path.dirname(rel) === path.dirname(d) && (m.holds || []).includes(`${NF.DIR}/${path.basename(name)}`.normalize('NFC'))) this.emit('change', rel);
+          return;
+        }
         changed.add(name);
         clearTimeout(soon);
         soon = setTimeout(() => {
@@ -197,7 +226,7 @@ class Notes extends EventEmitter {
               if (ed) Object.assign(this.info(rel), { by: ed, at: mt, agent: true, lastAgent: ed });
               else this.info(rel).outside = mt;
               let text;
-              try { text = fs.readFileSync(path.join(this.dir, rel), 'utf8'); } catch (e) { /* gone */ }
+              try { text = this.takeIn(rel, fs.readFileSync(path.join(this.dir, rel), 'utf8'), now); NF.settle(this, rel, text); } catch (e) { /* gone */ }
               this.happened(this.known.has(rel) ? 'note.changed' : 'note.created', rel, ed || 'Outside Pylon', now, text);
               this.known.add(rel);
             }
@@ -230,7 +259,7 @@ function retitle(text, title) {
 }
 function summary(text, rel) {
   // Settings at the top (between ---) and comments aren't what it says.
-  const lines = String(text).replace(SETTINGS, '').replace(/<!--[\s\S]*?-->/g, '').split('\n');
+  const lines = NF.words(text).replace(SETTINGS, '').replace(/<!--[\s\S]*?-->/g, '').split('\n');
   const h = heading(text), title = h ? h.title : path.basename(rel, '.md');
   const body = lines.filter((l) => l.trim() && !/^#{1,6}\s/.test(l) && !/^\s*(\||-{3,}|```)/.test(l))
     .map((l) => l.replace(/^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/, '').replace(/^\s*>\s?/, '')).join(' · ')
