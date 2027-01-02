@@ -10,6 +10,7 @@ const { wait } = require('./cloud');
 const WORDS = require('./cloud-words');
 const PYLON = require('./cloud-pylon-cmd');
 const BACKUP = require('./cloud-backup-cmd');
+const PROJECT = require('./cloud-project-cmd');
 const { flat, money, micros, fee, day, line } = WORDS;
 
 const HELP = `pyl cloud — websites, servers, storage and databases, rented for the user: a monthly fee for each (some are free), on one bill.
@@ -30,6 +31,7 @@ Pylon signs in and opens them by itself: no keys, no passwords.
   pyl cloud logs <name> [--since <time or number>]
   pyl cloud change <name> [--tier …] [--files …] [--choice …]
                                              another tier (a higher one at once, a lower one from the next bill), new files…
+${PROJECT.HELP}
   pyl cloud link <website> <name> [--off]    let a website use a database or storage
   pyl cloud backup <name>                    keeps all that's in it now. Do it before you change much
   pyl cloud backups [<name>]                 the backups there are
@@ -50,7 +52,9 @@ Pylon signs in and opens them by itself: no keys, no passwords.
 What outgrows its tier moves to the next by itself, where its offer says so: you hear it at 80% and when it moves.
 What needs the user (signing in, a card, a higher limit) puts a card in your conversation, and waits. Rent what the job needs and say what it costs a month; remove only what the user wants gone.`;
 
-const OPTIONS = { order: ['name', 'tier', 'choice', 'files', 'from'], open: ['for'], logs: ['since'], restart: ['machine'], remove: ['copy'], change: ['tier', 'choice', 'files'], link: ['off'], limit: ['agent'] };
+const OPTIONS = { order: ['name', 'tier', 'choice', 'files', 'from'], open: ['for'], logs: ['since'], restart: ['machine'], remove: ['copy'], change: ['tier', 'choice', 'files'], link: ['off'], limit: ['agent'],
+  online: ['check', 'note', 'tier', 'drop'], back: ['with-data'], secret: ['vault', 'remove'], domain: ['remove'] };
+const FLAGS = ['off', 'machine', 'check', 'with-data', 'remove']; // (they take no value)
 // What an agent can do about a refusal, beside the service's own sentence.
 const NEXT = {
   no_card: 'The user puts one in on a page: pyl cloud card.', card_failed: 'The user changes the card on a page: pyl cloud card.', limit_reached: 'pyl cloud limit shows it. A higher one: pyl cloud limit <dollars> opens the page where the user confirms it.',
@@ -64,6 +68,8 @@ const NEEDS = {
   change: (w, x) => (!x.tier && !x.files && !Object.keys(x.choice).length ? 'Say what changes: --tier <tier>, --files or --choice <word>=<value>.' : ''),
   remove: (w, x) => (x.copy && !['last', 'none'].includes(x.copy) ? '--copy is last or none, for a Pylon in the cloud: left out, a last backup is made and kept.' : ''),
   restore: (w) => (!w[1] ? 'pyl cloud restore <name> <backup>. pyl cloud backups <name> lists them.' : ''),
+  secret: (w, x) => (!/^[A-Z][A-Z0-9_]{0,63}$/.test(w[1] || '') ? 'pyl cloud secret <name> <KEY> --vault "<entry>": a key has capital letters, digits and _, like STRIPE_KEY. Never its value: that’s in the vault.' : !x.vault === !x.remove ? 'Say which entry of the vault (--vault "<entry>"), or --remove.' : ''),
+  domain: (w) => (!w[1] ? 'pyl cloud domain <name> <domain> [--remove]' : ''),
   link: (w) => (!w[1] ? 'pyl cloud link <website> <name> [--off]' : ''),
 };
 const KEEPS_OUT = /^(node_modules|\.(?!well-known$).*)$/; // never in a website's files: what begins with a dot can hold secrets (.env, .git)
@@ -71,42 +77,46 @@ const MOST_FILES = 20000, MOST_BYTES = 500 * 1048576;
 const MOVING = ['creating', 'changing', 'pausing', 'starting', 'removing', 'backing_up', 'restoring']; // on its way to another state
 
 // A website's files as one .tar.gz, the same bytes for the same files. → { body, n, left: what wasn't taken }
-function pack(at, reach) {
+// For a part of a project (cloud-project-files.js), kind: website, program or database; without: a name at its top that's left out;
+// skip(name, its last piece): stays here too; see(name, what's in it).
+function pack(at, reach, { kind = 'website', without, skip = () => false, see = () => {} } = {}) {
   const top = fs.statSync(at, { throwIfNoEntry: false });
   if (!top) throw new Refused('bad_files', `There’s nothing at ${at}.`);
   const files = [], left = [];
   let bytes = 0;
-  const add = (file, name) => { const b = fs.readFileSync(reach(file)); bytes += b.length; if (files.length >= MOST_FILES || bytes > MOST_BYTES) throw new Refused('bad_files', `That’s more than a website takes (${MOST_FILES} files, ${MOST_BYTES / 1048576} MB).`); files.push([name, b]); };
+  const add = (file, name) => { const b = fs.readFileSync(reach(file)); bytes += b.length; if (files.length >= MOST_FILES || bytes > MOST_BYTES) throw new Refused('bad_files', `That’s more than a ${kind} takes (${MOST_FILES} files, ${MOST_BYTES / 1048576} MB).`); see(name, b); files.push([name, b, kind === 'program' && (fs.statSync(file).mode & 0o111) ? 0o755 : 0o644]); };
   const walk = (dir, under) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
       const name = under + e.name, file = path.join(dir, e.name);
-      if (KEEPS_OUT.test(e.name) || !(e.isFile() || e.isDirectory())) left.push(name); // (a link isn't followed: it could lead anywhere)
+      if (name === without) continue;
+      if (KEEPS_OUT.test(e.name) || skip(name, e.name) || !(e.isFile() || e.isDirectory())) left.push(name); // (a link isn't followed: it could lead anywhere)
       else if (e.isDirectory()) walk(file, `${name}/`); else add(file, name);
     }
   };
-  if (top.isDirectory()) walk(at, ''); else if (/\.html?$/i.test(at)) add(at, 'index.html'); else throw new Refused('bad_files', 'A website’s files are a folder, or one .html file.');
-  if (!files.some(([n]) => n === 'index.html')) throw new Refused('bad_files', `${at} has no index.html at its top, which a website begins with.`);
-  const head = (name, size, type) => {
+  if (top.isDirectory()) walk(at, ''); else if (kind === 'website' && /\.html?$/i.test(at)) add(at, 'index.html'); else if (kind !== 'website') throw new Refused('bad_files', `${at} isn’t a folder.`); else throw new Refused('bad_files', 'A website’s files are a folder, or one .html file.');
+  if (!files.length) throw new Refused('bad_files', `There’s no file in ${at}.`);
+  if (kind === 'website' && !files.some(([n]) => n === 'index.html')) throw new Refused('bad_files', `${at} has no index.html at its top, which a website begins with.`);
+  const head = (name, size, type, mode = 0o644) => {
     const h = Buffer.alloc(512), oct = (n, at_, len) => h.write(n.toString(8).padStart(len - 1, '0') + '\0', at_, 'latin1');
-    h.write(name, 0, 100, 'utf8'); oct(0o644, 100, 8); oct(0, 108, 8); oct(0, 116, 8); oct(size, 124, 12); oct(0, 136, 12);
+    h.write(name, 0, 100, 'utf8'); oct(mode, 100, 8); oct(0, 108, 8); oct(0, 116, 8); oct(size, 124, 12); oct(0, 136, 12);
     h.fill(' ', 148, 156); h.write(type, 156); h.write('ustar\x0000', 257, 'latin1');
     oct(h.reduce((n, x) => n + x, 0), 148, 7); h[155] = 32;
     return h;
   };
   const full = (b) => [b, Buffer.alloc((512 - (b.length % 512)) % 512)], parts = [];
-  for (const [name, b] of files) {
+  for (const [name, b, mode] of files) {
     if (Buffer.byteLength(name) > 100) { // (a long name has a piece of its own before the file: pax)
       const body = ` path=${name}\n`, n = Buffer.byteLength(body); let len = n + 1; while (len !== n + String(len).length) len = n + String(len).length;
       const x = Buffer.from(len + body); parts.push(head('long-name', x.length, 'x'), ...full(x));
     }
-    parts.push(head(Buffer.from(name).subarray(0, 100).toString('utf8').replace(/\uFFFD+$/, ''), b.length, '0'), ...full(b));
+    parts.push(head(Buffer.from(name).subarray(0, 100).toString('utf8').replace(/\uFFFD+$/, ''), b.length, '0', mode), ...full(b));
   }
   return { body: zlib.gzipSync(Buffer.concat([...parts, Buffer.alloc(1024)])), n: files.length, left };
 }
 
 // o: { account, cloud, opener, open(url): in the user's browser, reach(file, writing, ctx), polls: how often a new thing is looked at (tests), asks: what needs the user
 //   (cloud-asks.js), ordered(id, task): a new thing is that conversation's,
-//   pylons: the user's Pylons in the cloud (cloud-pylon.js) }
+//   pylons: the user's Pylons in the cloud (cloud-pylon.js), online: their projects there (cloud-project.js), vault, work, edits: as that one takes them }
 function commands(o) {
   const { account, cloud, opener, asks } = o, { signedIn, buy } = asks;
   const bad = (out) => ({ out, code: 64 });
@@ -117,9 +127,10 @@ function commands(o) {
       const m = /^--([a-z-]+)(?:=([\s\S]*))?$/.exec(argv[i]);
       if (!m) { words.push(argv[i]); continue; }
       if (!can.includes(m[1])) throw new Refused('misuse', `pyl cloud ${sub} has no ${argv[i].split('=')[0]}.${can.length ? ` It has ${can.map((x) => '--' + x).join(', ')}.` : ''}`);
-      if (m[1] === 'off' || m[1] === 'machine') { opt[m[1]] = true; continue; }
+      if (FLAGS.includes(m[1])) { opt[m[1]] = true; continue; }
       const v = m[2] !== undefined ? m[2] : argv[++i];
       if (v === undefined || v === '') throw new Refused('misuse', `--${m[1]} needs a value.`);
+      if (m[1] === 'drop') { opt.drop = [...(opt.drop || []), v]; continue; }
       if (m[1] !== 'choice') { opt[m[1]] = v; continue; }
       const c = /^([\w-]+)=([\s\S]+)$/.exec(v);
       if (!c) throw new Refused('misuse', `--choice is <word>=<value>, not “${v}”.`);
@@ -134,7 +145,7 @@ function commands(o) {
     await asks.open(r);
     return { out: `${what} It’s open in the user’s browser, and good for half an hour. Nothing has changed until they’re done there.`, code: 0 };
   }
-  const P = PYLON.commands(o), all = (x) => (x.kind === 'pylon' ? P.all(x) : WORDS.all(x, account.key().jkt));
+  const P = PYLON.commands(o), all = (x) => (x.kind === 'pylon' ? P.all(x) : x.kind === 'project' ? PROJECT.all(x, account.key().jkt) : WORDS.all(x, account.key().jkt));
   // A tier as its offer writes it: “basic” is Basic. What isn't there goes as it is, and Cloud says which there are.
   const tierOf = (name, l) => l.find((t) => t.toLowerCase() === String(name).toLowerCase()) || name;
   // A change answers at once with a state on the way; this waits for where it gets to, two minutes at most.
@@ -171,7 +182,10 @@ function commands(o) {
     return ordered();
   }
 
+  const R = PROJECT.commands(o, { bank, pack, tierOf });
+
   const DO = {
+    online: (c) => R.online(c), versions: (c) => R.versions(c), back: (c) => R.back(c), secret: (c) => R.secret(c), domain: (c) => R.domain(c),
     backup: B.backup, backups: B.backups, restore: B.restore, 'backup-remove': B['backup-remove'],
     async offers({ words, more }) {
       const { offers, say } = await cloud.get('cloud', 'offers', { words: words.join(' ') }, { ...more, open: true });
@@ -179,7 +193,7 @@ function commands(o) {
     },
     async guide({ words, more }) {
       const text = String((await cloud.get('cloud', 'guide', { kind: words[0] }, { ...more, open: true })).text || 'No guide for that.');
-      return { out: `${text}${words[0] === 'website' ? '\n\nWith pyl, --files <folder> does the packing and the upload: pyl cloud order website --name <name> --files <folder>. New files later: pyl cloud change <name> --files <folder>.' : ''}`, code: 0 };
+      return { out: `${text}${words[0] === 'website' ? '\n\nWith pyl, --files <folder> does the packing and the upload: pyl cloud order website --name <name> --files <folder>. New files later: pyl cloud change <name> --files <folder>.' : words[0] === 'project' ? `\n\n${PROJECT.GUIDE}` : ''}`, code: 0 };
     },
     async order({ words, opt, agent, ctx, more }) {
       const { offers } = await cloud.get('cloud', 'offers', {}, { ...more, open: true }), x = offers.find((y) => y.offer === words[0]);
@@ -305,7 +319,7 @@ function commands(o) {
       if (!Object.hasOwn(DO, sub)) return bad(`No pyl cloud ${sub}.\n\n${HELP}`);
       if (/^(help|--help|-h)$/.test(rest[0])) return { out: HELP, code: 0 };
       const { words, opt } = read(rest, sub);
-      if (!words[0] && !/^(offers|guide|backups|bills|card|limit|page|account)$/.test(sub)) return bad(`pyl cloud ${sub} needs ${sub === 'order' ? 'an offer' : sub === 'backup-remove' ? 'a backup' : 'a name'}. pyl cloud help shows how.`);
+      if (!words[0] && !/^(offers|guide|backups|bills|card|limit|page|account)$/.test(sub)) return bad(`pyl cloud ${sub} needs ${sub === 'online' ? 'the folder of a project' : sub === 'order' ? 'an offer' : sub === 'backup-remove' ? 'a backup' : 'a name'}. pyl cloud help shows how.`);
       const no = NEEDS[sub] && NEEDS[sub](words, opt);
       if (no) return bad(no);
       if (!/^(offers|guide)$/.test(sub)) await signedIn(ctx);
@@ -313,8 +327,8 @@ function commands(o) {
     } catch (e) {
       if (!(e instanceof Refused)) throw e;
       if (e.word === 'misuse') return bad(e.message);
-      const next = NEXT[e.word] ? ` ${NEXT[e.word].replace('<name>', rest[0] && !/^-/.test(rest[0]) && sub !== 'order' ? rest[0] : '<name>')}` : '';
-      return { out: flat(e.message, 600) + next, code: e.word === 'not_in' ? 2 : e.word === 'not_yet' ? 6 : e.word === 'signed_out' ? 3 : e.word === 'unseen' ? 0 : 1 };
+      const next = NEXT[e.word] ? ` ${NEXT[e.word].replace('<name>', rest[0] && !/^-/.test(rest[0]) && !['order', 'online'].includes(sub) ? rest[0] : '<name>')}` : '';
+      return { out: (e.lines ? e.message : flat(e.message, 600)) + next, code: e.word === 'not_in' ? 2 : e.word === 'not_yet' ? 6 : e.word === 'signed_out' ? 3 : e.word === 'unseen' ? 0 : 1 };
     }
   };
 }

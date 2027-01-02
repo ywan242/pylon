@@ -88,4 +88,4 @@ async function server(t, words, { signal, seconds }) {
   return { out: `${said}${said ? '\n' : ''}(The connection broke off before it ended, so it isn't known whether it was done.)`, code: 1 };
 }
 
-module.exports = { server, clip, LONGEST };
+module.exports = { server, known, clip, LONGEST };

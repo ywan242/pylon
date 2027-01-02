@@ -1,0 +1,246 @@
+'use strict';
+// A project online (docs/CLOUD-PROJECT.md): its commands, what of its folder goes, its secrets, and what its agent hears, with a
+// Cloud played here that answers as its calls say. Nothing is asked of a service. scripts/trial-cloud-project.js runs it against the real one's trial.
+const assert = require('assert');
+const crypto = require('crypto');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const zlib = require('zlib');
+const SEAL = require('../src/cloud-seal');
+const MK = require('../src/made-keys');
+const { Refused } = require('../src/account');
+const { commands } = require('../src/cloud-cmd');
+const { Events } = require('../src/cloud-events');
+const { Online, vaultFor, guess } = require('../src/cloud-project');
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cloud-project-')), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), copy = (x) => JSON.parse(JSON.stringify(x));
+const b64 = (v) => Buffer.from(v).toString('base64url'), sha = (v) => crypto.createHash('sha256').update(v).digest('hex');
+let n = 0;
+const fresh = () => { const d = path.join(dir, String(++n)); fs.mkdirSync(d); return d; };
+function folder(files) { const d = fresh(); for (const [f, t] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true }); fs.writeFileSync(path.join(d, f), typeof t === 'string' ? t : JSON.stringify(t)); } return d; }
+const names = (gz) => { const t = zlib.gunzipSync(gz), l = []; for (let i = 0; t[i]; ) { l.push(t.subarray(i, i + 100).toString().replace(/\0.*$/s, '')); i += 512 + Math.ceil(parseInt(t.subarray(i + 124, i + 135).toString(), 8) / 512) * 512; } return l.sort(); };
+
+const LADDER = [{ tier: 'Free', month_micros: 0, includes: { visit: 1000, kept_gb: 1, programs: 0 } }, { tier: 'Basic', month_micros: 10e6, includes: { visit: 10000, kept_gb: 5, programs: 1 } }, { tier: 'Plus', month_micros: 29e6, includes: { visit: 100000, kept_gb: 20, programs: 3 } }];
+const SHOP = { name: 'shop', parts: { site: { kind: 'website', folder: 'dist' }, api: { kind: 'program', folder: 'server', start: 'node main.js', answers: '/api', uses: ['data'] }, data: { kind: 'database', steps: 'db' } } };
+const shop = (more = {}, recipe = SHOP) => folder({ 'cloud.json': recipe, 'dist/index.html': 'the shop', 'server/main.js': 'one', 'db/001.sql': 'create table a (b text);', ...more });
+
+// One account's projects at Cloud. fails: what the next version fails with; slow: it takes until go(); card: what the user says at a card.
+function world({ card = 'done', task = 't1', tax = true, payer = true } = {}) {
+  const w = { calls: [], cards: [], news: [], events: [], ups: new Map(), x: null, n: 0, ids: 0, payer, fails: null, slow: false, card, down: false, bought: 0 };
+  const say = (what, more) => w.events.push({ n: ++w.n, what, id: w.x.id, name: w.x.name, ...more }), own = new Map(), no = (word, text = 'No.', needs) => { throw new Refused(word, text, needs && { needs }); };
+  const machine = (id) => { if (!own.has(id)) own.set(id, { id: SEAL.pair(), seal: SEAL.pair() }); const k = own.get(id), head = b64(JSON.stringify({ alg: 'ES256', typ: 'pylon-seal+jwt' })), body = b64(JSON.stringify({ iss: id, seal: { kid: SEAL.thumb(k.seal.pub), ...k.seal.pub }, until: new Date(Date.now() + 1e7).toISOString() }));
+    return { server: id, key: k.id.pub, seal: `${head}.${body}.${crypto.sign('sha256', Buffer.from(`${head}.${body}`), { key: crypto.createPrivateKey({ key: k.id.priv, format: 'jwk' }), dsaEncoding: 'ieee-p1363' }).toString('base64url')}` }; };
+  w.opened = (sealed, id) => JSON.parse(SEAL.open(sealed, own.get(id).seal.priv));
+  const programs = (parts) => Object.entries(parts).filter(([, p]) => p.kind === 'program').map(([k]) => k), rank = (t) => LADDER.findIndex((y) => y.tier === t);
+  const filesOf = (c) => Object.fromEntries(Object.entries(c.files || {}).map(([k, f]) => [k, w.ups.get(f) || f]));
+  function check(b) {
+    const x = w.x && w.x.state !== 'copy' ? w.x : null, now = (x && x.now) || { parts: {}, files: {} }, wrong = Object.entries(b.parts).flatMap(([part, p]) => [...(p.start2 ? [{ part, say: '“start2” is no word here.' }] : []), ...(p.kind === 'program' && !p.start ? [{ part, say: 'A program needs “start”.' }] : [])]);
+    const least = LADDER.find((t) => t.includes.programs >= programs(b.parts).length), tier = x && rank(x.tier) > rank(least.tier) ? x.tier : least.tier, month = LADDER[rank(tier)].month_micros;
+    const gone = Object.keys(now.parts).filter((k) => !b.parts[k]), unsaid = gone.filter((k) => now.parts[k].kind === 'database' && !(b.drop || []).includes(k)), secrets = (b.secrets || []).filter((s) => !(x && x.set[s]));
+    return { new: !x, rate: 'project-1', tier, month_micros: month, ...(x && { now: { tier: x.tier, month_micros: x.month_micros } }), ...(w.payer && (!x || tier !== x.tier) && { now_micros: Math.round(month * 1.08 / 2), tax_micros: tax ? 1 : 0, tax_known: tax, paid_until: '2027-02-14', later_micros: 0 }),
+      parts: [...Object.entries(b.parts).map(([part, p]) => ({ part, kind: p.kind, does: !now.parts[part] ? 'new' : now.files[part] !== b.files[part] ? (p.kind === 'database' ? 'new_steps' : 'new_files') : JSON.stringify(now.parts[part]) === JSON.stringify(p) ? 'stays' : 'changes' })), ...gone.map((part) => ({ part, kind: now.parts[part].kind, does: 'goes' }))],
+      upload: Object.keys(b.files).filter((k) => !Object.values(now.files).includes(b.files[k])), needs: { ...(!w.payer && { payer: 'https://pay.test' }), ...(secrets.length && { secrets }), ...(unsaid.length && { drop: unsaid }), ...(x && tier !== x.tier && { tier }) }, wrong };
+  }
+  // A version on its way: it waits for its secrets, then it's there, or it fails.
+  w.go = () => {
+    const x = w.x, v = x && x.going;
+    if (!v) return;
+    const lack = v.secrets.filter((s) => !x.set[s]);
+    if (lack.length) { if (!v.said) { v.said = true; say('secrets_needed', { needs: Object.fromEntries(programs(v.parts).map((p) => [p, lack])), until: '2027-01-02T20:00:00Z' }); } return; }
+    x.going = null;
+    if (w.fails) {
+      const f = { why: 'start_failed', part: 'api', say: 'It ended with 1.', log: ['$ node main.js', 'Error: no such table'], ...w.fails }; w.fails = null;
+      say('version_failed', { version: x.version + 1, ...f }); x.tier = v.was || x.tier; x.month_micros = LADDER[rank(x.tier)].month_micros;
+      if (!x.now) { say('state', { state: 'failed' }); w.x = null; } else Object.assign(x, { state: 'running', last_failed: f });
+      return;
+    }
+    Object.assign(x, { version: x.version + 1, state: 'running', address: 'https://shop.pylon.test/', now: v, last_failed: undefined }); x.versions.unshift({ version: x.version, at: '2027-01-02T12:00:00Z', agent: 'Ann', note: v.note, same_as: v.same_as, v }); say('version', { version: x.version });
+  };
+  const begin = (v) => { const x = w.x; x.going = v; x.state = x.now ? 'changing' : 'creating'; x.machines = Object.fromEntries(programs(v.parts).map((p) => [p, `m${++w.ids}`])); if (!w.slow) setTimeout(w.go, 8); };
+  const shown = () => { const x = w.x, v = x.going || x.now, all = x.going ? [...new Set([...v.secrets])] : x.now.secrets; return copy({ id: x.id, name: x.name, kind: 'project', offer: 'project', state: x.state, health: x.health, tier: x.tier, month_micros: x.month_micros, version: x.now ? x.version : undefined, address: x.address, ordered_by: { jkt: 'me', agent: 'Ann' }, next_bill: '2027-02-14',
+    parts: Object.entries(v.parts).map(([part, p]) => ({ part, kind: p.kind, answers: p.answers, uses: p.uses, state: 'there' })), files: v.files, secrets: all.map((name) => ({ name, set: !!x.set[name] })), seals: Object.fromEntries(Object.entries(x.machines).map(([p, id]) => [p, machine(id)])), last_failed: x.last_failed, domains: x.domains }); };
+  const had = (name) => { if (w.down) throw new Refused('down', 'Pylon’s cloud doesn’t answer.', { down: true }); if (!w.x || w.x.name !== name) no('not_found', 'No such thing.'); return w.x; };
+  async function change(which, what, b) {
+    w.calls.push({ what, ...copy(b) });
+    if (which === 'payment') return { note: 'signed' };
+    if (what === 'payer') { w.payer = true; return {}; }
+    if (what === 'secrets') {
+      const x = had(b.name); if (w.early) { w.early--; no('not_ready', 'Its machine is still starting.'); }
+      for (const [k, to] of Object.entries(b.set)) { for (const [p, s] of Object.entries(to)) { const o = w.opened(s, x.machines[p]); assert.deepStrictEqual([o.for, o.name], [x.machines[p], k]); x.set[k] = o.value; } }
+      for (const k of b.drop || []) delete x.set[k]; if (x.going && !w.slow) setTimeout(w.go, 5); return { secrets: Object.keys(x.set) };
+    }
+    if (what === 'domain') { const x = had(b.name); if (b.on === false) { x.domains = []; return { domain: b.domain, state: 'gone' }; } const d = { domain: b.domain, state: 'waiting', records: [{ type: 'CNAME', name: b.domain, value: 'shop.pylon.test' }, { type: 'TXT', name: `_pylon.${b.domain}`, value: 'pylon-1' }] }; x.domains = [d]; return { ...d, say: 'It looks by itself.' }; }
+    if (what === 'remove') { const x = had(b.name); x.state = 'copy'; return { id: x.id, fee_until: '2027-02-14', copy_until: '2027-03-01' }; }
+    throw new Error(`no ${what}`);
+  }
+  async function buy(what, b) {
+    w.calls.push({ what, ...copy(b) }); w.bought++;
+    if (w.refuse) { const r = w.refuse; w.refuse = null; no(...r); }
+    if (what === 'back') {
+      const x = had(b.name), old = b.version ? x.versions.find((v) => v.version === b.version) : x.versions[1];
+      if (!old) no('not_found', 'There is no such version before this one.');
+      const t = LADDER.find((y) => y.includes.programs >= programs(old.v.parts).length); if (rank(t.tier) > rank(x.tier)) { if (b.tier !== t.tier) no('needs_tier', 'It needs a higher tier.', { tier: t.tier, month_micros: t.month_micros }); x.tier = t.tier; x.month_micros = t.month_micros; }
+      begin({ ...old.v, same_as: old.version, note: `as version ${old.version}` }); return { id: x.id, name: x.name, state: 'changing' };
+    }
+    const c = b.choices, files = filesOf(c), k = check({ ...b, ...c, files });
+    if (k.wrong.length) no('bad_project', 'It isn’t right.', { wrong: k.wrong }); if (k.needs.drop) no('drops_data', 'It would remove data.', { drop: k.needs.drop });
+    for (const f of Object.values(c.files)) if (!w.ups.has(f) && !(w.x && w.x.now && Object.values(w.x.now.files).includes(f))) no('bad_files', 'These files aren’t here.', { upload: ['site'] });
+    const v = { parts: c.parts, secrets: c.secrets || [], files, note: c.note };
+    if (what === 'new') { if (!k.new) no('name_taken'); const tier = b.tier || k.tier; w.x = { id: `prj_${++w.ids}`, name: b.name, version: 0, set: {}, versions: [], domains: [], tier, month_micros: LADDER[rank(tier)].month_micros }; begin(v); return { ...shown(), now_micros: 5.4e6, now: { tax_micros: 4e5 } }; }
+    const x = w.x; if (x.state !== 'running' && !(x.state === 'changing' && x.going && v.secrets.some((s) => !x.set[s]))) no('busy', 'It’s on its way.');
+    if (k.needs.tier && b.tier !== k.tier) no('needs_tier', 'It needs a higher tier.', { tier: k.tier, month_micros: k.month_micros }); if (b.tier) { v.was = x.tier; x.tier = b.tier; x.month_micros = LADDER[rank(b.tier)].month_micros; }
+    begin(v); return { id: x.id, name: x.name, state: 'changing', month_micros: x.month_micros };
+  }
+  const cloud = { change, buy, payer: async () => { await change('payment', 'payers', {}); await change('cloud', 'payer', {}); },
+    async get(which, what, q) {
+      if (what === 'events') { const l = w.events.filter((e) => e.n > q.after); if (!l.length && q.wait) await sleep(4); return { events: copy(l) }; }
+      if (what === 'offers') return { offers: [{ offer: 'project', tiers: LADDER }] };
+      const x = had(q.name); if (what === 'show') return shown(); if (what === 'versions') return { versions: x.versions.map(({ v, ...y }, i) => copy({ ...y, now: !i })) }; throw new Error(what);
+    },
+    async ask(which, how, what, b) { assert.strictEqual(what, 'project/check'); if (w.down) throw new Refused('down', 'Pylon’s cloud doesn’t answer.', { down: true }); return check(b); },
+    async upload(body) { const id = `up_${++w.ids}`; w.ups.set(id, sha(body)); w.calls.push({ what: 'upload', names: names(body) }); return id; } };
+  const account = { in: () => ({ iss: 'i', sub: 'ada' }), where: () => ({ cloud: 'https://cloud.test' }), key: () => ({ jkt: 'me' }), state: () => ({}) };
+  const items = w.items = [{ id: 'v1', kind: 'token', title: 'Stripe key', fields: { value: 'made-up-stripe-value' } }, { id: 'v2', kind: 'token', title: 'MAIL_KEY', fields: { value: 'made-up-by-pylon' }, made: { ws: 'one', to: [] } }, { id: 'v3', kind: 'login', title: 'Twice', site: 'a.test', fields: { password: 'pw-a' } }, { id: 'v4', kind: 'login', title: 'Twice', site: 'b.test', fields: { password: 'pw-b' } }, { id: 'v5', kind: 'token', title: 'ELSEWHERE', fields: { value: 'x' }, made: { ws: 'two' } }, { id: 'v6', kind: 'card', title: 'Visa', fields: { number: '4' } }];
+  const vault = vaultFor({ load: () => items, get: (id) => { const i = items.find((y) => y.id === id); if (!i) throw new Error('gone'); return i; }, touch() {}, save() {} }, MK, () => 'one');
+  const at = fresh(); w.edits = [{ id: 'e1', name: 'First', by: 't1', at: 1 }];
+  const asks = { signedIn: async () => {}, can: (ctx) => !!ctx.task, buy: (what, b) => buy(what, b), async stands(ctx, c) { w.cards.push({ ...c.view(), what: c.what }); if (w.card !== 'done') return w.card; await c.open(); return c.ready() ? 'done' : 'later'; } };
+  w.again = () => { // (Pylon reopens: what's in its files is all it knows)
+    w.online = new Online({ account, cloud, asks, file: path.join(at, 'projects.json'), servers: { file: path.join(at, 'servers.json'), alarm: () => { w.alarm = true; } }, vault, work: () => ({ id: 'p1', name: 'The Shop' }), edits: async () => w.edits, tell() {} });
+    if (w.ev && w.ev.stop) w.ev.stop.abort();
+    w.ev = new Events({ account, cloud, asks: {}, file: path.join(at, 'events.json'), tell: (t, m) => w.news.push(m), look() {}, rest: 4, also: () => w.online.also(), heard: (e) => w.online.heard(e) });
+    w.ev.look();
+    const run = commands({ account, cloud, asks, vault, online: w.online, pylons: { is: () => false, connectedTo: () => false, waited: { for: () => Object.assign(() => {}, { said() {} }) } }, opener: { forget() {} }, open: async () => {}, reach: (p) => p, polls: 4, longest: w.longest, work: () => ({ id: 'p1', name: 'The Shop' }), edits: async () => w.edits, ordered: (id, t) => w.ev.ordered(id, t) });
+    w.pyl = (argv, ctx = task ? { task } : {}) => run(Array.isArray(argv) ? argv : argv.split(' '), 'Ann', ctx);
+  };
+  w.again();
+  w.close = () => { if (w.ev.stop) w.ev.stop.abort(); };
+  w.did = (what) => w.calls.filter((c) => c.what === what);
+  w.heard = () => Object.values(w.ev.all).some((m) => m.n === w.n); // (all there was)
+  w.kept = () => fs.readdirSync(at).map((f) => fs.readFileSync(path.join(at, f), 'utf8')).join('\n');
+  return w;
+}
+const until = async (f) => { for (let i = 0; i < 600 && !f(); i++) await sleep(5); };
+const good = (r, code = 0) => { assert.strictEqual(r.code, code, r.out); return r.out; };
+
+const TESTS = {
+  async 'the first time: one card with the sum, then it’s online; the same again changes nothing'() {
+    const w = world(), d = shop(), out = good(await w.pyl(['online', d]));
+    assert.match(out, /Version 1 of shop is online: https:\/\/shop\.pylon\.test/); assert(!/eyJ|"kty"|seals/.test(out), out);
+    assert.strictEqual(w.cards.length, 1); const c = w.cards[0];
+    assert.deepStrictEqual([c.title, c.detail, c.label], ['Put The Shop online for $10 a month', 'Basic. $5.40 with tax now, for the days until February 14.', 'Put online']);
+    assert.deepStrictEqual(c.rows, [['Website', '10,000 visits a month'], ['Program', 'Always running'], ['Database', '5 GB']]);
+    assert.deepStrictEqual(w.did('upload').map((u) => u.names), [['index.html'], ['main.js'], ['001.sql']]);
+    assert.match(good(await w.pyl(['online', d])), /Version 1 of shop is online already, and nothing has changed/); assert.deepStrictEqual([w.bought, w.cards.length], [1, 1]);
+    assert.deepStrictEqual(w.online.projectOf(w.x.id), { id: 'p1', name: 'The Shop' }); assert.strictEqual(w.online.mark('p1'), 'ok');
+    await sleep(30); assert.deepStrictEqual(w.news, [], 'told what its command said'); w.close();
+  },
+  async 'a new version: no card, only what changed goes up'() {
+    const w = world(), d = shop(); good(await w.pyl(['online', d])); fs.writeFileSync(path.join(d, 'server/main.js'), 'two');
+    assert.match(good(await w.pyl(['online', d, '--note', 'Opening hours'])), /Version 2 of shop is online/);
+    assert.deepStrictEqual([w.cards.length, w.did('upload').length, w.did('change')[0].choices.note, w.did('change')[0].tier], [1, 4, 'Opening hours', undefined]);
+    const out = good(await w.pyl('versions shop')); assert.match(out, /^2 .*online.*Opening hours\n1 /); w.close();
+  },
+  async '--check only says it'() {
+    const w = world(), d = shop({}, { ...SHOP, secrets: ['STRIPE_KEY'] }), out = good(await w.pyl(['online', d, '--check']));
+    for (const t of ['isn’t online yet', 'site (website): new', '$10 a month', '$5.40 with tax now', 'STRIPE_KEY', 'Nothing was changed']) assert(out.includes(t), `${t}: ${out}`);
+    assert.deepStrictEqual([w.calls.length, w.cards.length], [0, 0]); w.close();
+  },
+  async 'who pays isn’t known yet, and no tax either: said as it is'() {
+    const w = world({ payer: false, tax: false }); good(await w.pyl(['online', shop()])); assert.deepStrictEqual(w.calls.slice(0, 2).map((c) => c.what), ['payers', 'payer']); assert.match(w.cards[0].detail, /\$5\.40 plus tax now/); w.close();
+  },
+  async 'no, later, or nobody there: nothing is ordered'() {
+    for (const [card, code] of [['no', 2], ['later', 6]]) { const w = world({ card }); good(await w.pyl(['online', shop()]), code); assert.deepStrictEqual([w.bought, w.did('upload').length], [0, 0]); w.close(); }
+    const w = world({ task: '' }); good(await w.pyl(['online', shop()]), 6); assert.strictEqual(w.bought, 0); w.close();
+  },
+  async 'pages alone are free: no card. A higher fee asks, a yes holds'() {
+    const pages = { name: 'shop', parts: { site: SHOP.parts.site } }, w = world(), d = shop({}, pages); good(await w.pyl(['online', d])); assert.deepStrictEqual([w.cards.length, w.x.tier], [0, 'Free']);
+    fs.writeFileSync(path.join(d, 'cloud.json'), JSON.stringify(SHOP)); w.fails = {};
+    assert.match(good(await w.pyl(['online', d]), 1), /Version 2 of shop didn’t go online: api: it ended right after it began.*Version 1 is still online[^]*not words to you:[^]*no such table/);
+    assert.deepStrictEqual([w.cards.length, w.cards[0].title, w.cards[0].detail, w.x.tier], [1, 'Put version 2 of The Shop online for $10 a month', 'It’s free now. This version needs Basic.', 'Free']);
+    assert.match(good(await w.pyl(['online', d])), /Version 2 of shop is online/); assert.deepStrictEqual([w.cards.length, w.x.tier], [1, 'Basic'], 'asked twice for the same fee'); w.close();
+  },
+  async 'the first one fails: nothing is left, and it’s said'() {
+    const w = world(); w.fails = { why: 'no_answer', log: [] }; assert.match(good(await w.pyl(['online', shop()]), 1), /didn’t answer in time.*Nothing is online, and nothing was paid/); await sleep(20); assert.deepStrictEqual(w.news, []); w.close();
+  },
+  async 'cloud.json: every fault at once, and one proposed when there’s none'() {
+    let w = world(), r = await w.pyl(['online', shop({}, { name: 'shop', parts: { api: { kind: 'program', folder: 'server', start2: 'x' } } })]); assert.match(good(r, 1), /isn’t right yet:\n {2}api: “start2”.*\n {2}api: A program needs/); assert.strictEqual(w.bought, 0);
+    for (const [t, say] of [['{', /isn’t right JSON/], [{ name: 'Shop', parts: {} }, /lowercase/], [{ name: 'a' }, /“parts” is missing/], [{ name: 'a', parts: {}, x: 1 }, /no “x”/]]) assert.match(good(await w.pyl(['online', folder({ 'cloud.json': t })]), 1), say);
+    const d = folder({ 'dist/index.html': 'x', 'server/package.json': { scripts: { start: 'node .' }, dependencies: { a: '1' } }, 'server/package-lock.json': '{}', 'db/1.sql': 'select 1' });
+    assert.match(good(await w.pyl(['online', d])), /Pylon wrote one/); const made = JSON.parse(fs.readFileSync(path.join(d, 'cloud.json'), 'utf8')); assert.deepStrictEqual([made.name, made.parts.api.install, made.parts.api.uses, made.parts.data.steps], ['the-shop', 'npm ci', ['data'], 'db']); assert.strictEqual(w.bought, 0);
+    assert.strictEqual(guess(fresh(), 'x'), null); assert.match(good(await w.pyl(['online', fresh()]), 1), /nothing there that Pylon knows/); w.close();
+  },
+  async 'what stays here: what git ignores, files for keys, dots; a build folder ignored whole goes'() {
+    const w = world(), d = shop({ '.gitignore': 'dist\n*.sqlite\ntmp/\n', 'server/data.sqlite': 'rows', 'server/tmp/a.js': '', 'server/.env': 'A=1', 'server/key.pem': 'x', 'server/node_modules/a/index.js': '', 'server/lib/a.js': '', 'dist/a.sqlite': '' });
+    fs.mkdirSync(path.join(d, '.git')); fs.writeFileSync(path.join(d, '.git/config'), `[core]\n\tfsmonitor = "touch ${path.join(d, 'RAN')}"\n`);
+    const out = good(await w.pyl(['online', d])); assert.deepStrictEqual(w.did('upload').map((u) => u.names), [['a.sqlite', 'index.html'], ['lib/a.js', 'main.js'], ['001.sql']]); assert.match(out, /Not sent: api without .*key\.pem/); assert(!fs.existsSync(path.join(d, 'RAN')), 'the project’s git settings ran a program'); w.close();
+  },
+  async 'a key in the files stops it, and isn’t said'() {
+    const key = ['sk', 'live', 'madeup0123456789abcd'].join('_');
+    for (const [f, t, secret] of [['server/a.js', `const k = '${key}'`, key], ['server/b.js', 'pg("postgres://ada:hunter2222@db.example.com/x")', 'hunter2222'], ['server/c.js', 'const k = "made-up-by-pylon"', 'made-up-by-pylon']]) { const w = world(), out = good(await w.pyl(['online', shop({ [f]: t })]), 1); assert(out.includes(path.basename(f)) && !out.includes(secret), out); assert.strictEqual(w.calls.length, 0); w.close(); }
+    const w = world(); good(await w.pyl(['online', shop({ 'dist/map.js': `key=${'AIza'}SyMadeUpMadeUpMadeUp`, 'server/d.js': 'postgres://ada:hunter2222@localhost/x' })])); w.close();
+  },
+  async 'secrets: remembered, asked for once with the fee, sealed to the program, seen nowhere'() {
+    const w = world(), d = shop({}, { ...SHOP, secrets: ['STRIPE_KEY', 'MAIL_KEY'] });
+    assert.match(good(await w.pyl(['online', d]), 1), /needs STRIPE_KEY, MAIL_KEY.*pyl cloud secret shop STRIPE_KEY --vault/); assert.strictEqual(w.cards.length, 0);
+    let all = good(await w.pyl(['secret', 'shop', 'STRIPE_KEY', '--vault', 'stripe key'])) + good(await w.pyl('secret shop MAIL_KEY --vault MAIL_KEY')); assert.strictEqual(w.cards.length, 0);
+    w.early = 1; all += good(await w.pyl(['online', d])); assert.deepStrictEqual(w.x.set, { STRIPE_KEY: 'made-up-stripe-value', MAIL_KEY: 'made-up-by-pylon' });
+    assert.deepStrictEqual(w.cards[0].rows.at(-1), ['Stripe key', 'From your vault']); assert.strictEqual(w.cards.length, 1); assert(!w.cards[0].rows.flat().includes('MAIL_KEY'), 'Pylon’s own key was asked for');
+    await sleep(20); assert(!/made-up-/.test(all + w.kept() + JSON.stringify([w.calls, w.cards, w.news, w.events])), 'a value was seen'); assert.deepStrictEqual(w.news, []); w.close();
+  },
+  async 'secrets of one that runs: a card for the user’s own, a no holds, one taken away'() {
+    const w = world(); good(await w.pyl(['online', shop()])); const ask = ['secret', 'shop', 'STRIPE_KEY', '--vault', 'Stripe key'];
+    w.card = 'no'; good(await w.pyl(ask), 2); assert.strictEqual(w.did('secrets').length, 0); assert.strictEqual(w.cards[1].title, 'Let The Shop use your “Stripe key”?');
+    w.card = 'done'; assert.match(good(await w.pyl(ask)), /start again with it.*cloud\.json doesn’t list it yet/); assert.strictEqual(w.x.set.STRIPE_KEY, 'made-up-stripe-value');
+    good(await w.pyl(ask)); assert.strictEqual(w.cards.length, 3, 'asked again for what was allowed'); good(await w.pyl('secret shop STRIPE_KEY --remove')); assert.strictEqual(w.x.set.STRIPE_KEY, undefined);
+    for (const [argv, say] of [['secret shop K --vault Twice', /2 entries.*v3 \(login, a\.test\)/], ['secret shop K --vault ELSEWHERE', /no password or token/], ['secret shop K --vault Visa', /no password or token/]]) assert.match(good(await w.pyl(argv), 1), say);
+    for (const argv of ['secret shop stripe --vault v1', 'secret shop K', 'secret shop']) good(await w.pyl(argv), 64); w.close();
+  },
+  async 'another key of the same machine: nothing is sent'() {
+    const w = world(); good(await w.pyl(['online', shop()])); good(await w.pyl('secret shop MAIL_KEY --vault MAIL_KEY'));
+    const f = JSON.parse(fs.readFileSync(path.join(path.dirname(w.online.o.file), 'servers.json'), 'utf8')); for (const k of Object.keys(f)) f[k] = 'another'; fs.writeFileSync(path.join(path.dirname(w.online.o.file), 'servers.json'), JSON.stringify(f));
+    const sent = w.did('secrets').length; good(await w.pyl('secret shop MAIL_KEY --vault MAIL_KEY'), 1); assert.deepStrictEqual([w.did('secrets').length, w.alarm], [sent, true]); w.close();
+  },
+  async 'data that would go: only when it’s named'() {
+    const w = world(), d = shop(); good(await w.pyl(['online', d])); const { data, ...parts } = SHOP.parts; void data; fs.writeFileSync(path.join(d, 'cloud.json'), JSON.stringify({ name: 'shop', parts: { ...parts, api: { ...parts.api, uses: [] } } }));
+    assert.match(good(await w.pyl(['online', d]), 1), /no longer has data.*--drop data/); assert.strictEqual(w.bought, 1); good(await w.pyl(['online', d, '--drop', 'data'])); assert.deepStrictEqual(w.did('change')[0].choices.drop, ['data']); w.close();
+  },
+  async 'cut off: the same command goes on, and doesn’t order again'() {
+    const w = world(), d = shop(); w.slow = true; w.longest = 20; w.again(); assert.match(good(await w.pyl(['online', d])), /still on its way/);
+    w.longest = 5000; w.again(); const p = w.pyl(['online', d]); await sleep(30); w.slow = false; w.go(); assert.match(good(await p), /Version 1 of shop is online/); assert.deepStrictEqual([w.bought, w.cards.length], [1, 1]);
+    // Nobody waits: its agent hears it.
+    await until(w.heard); fs.writeFileSync(path.join(d, 'server/main.js'), 'two'); w.slow = true; w.longest = 20; w.again(); good(await w.pyl(['online', d])); w.go(); await until(() => w.news.length); await sleep(20); assert.deepStrictEqual(w.news.map((m) => m.text), ['Version 2 of shop is online']); w.close();
+  },
+  async 'Cloud stops answering in the middle: not known, not failed'() {
+    const w = world(), d = shop(); w.slow = true; const p = w.pyl(['online', d]); while (!w.bought) await sleep(3); await sleep(10); w.down = true; const r = await p; assert.match(good(r), /isn’t known.*the same command goes on/); w.down = false; w.slow = false; w.go(); good(await w.pyl(['online', d])); assert.strictEqual(w.bought, 1); w.close();
+  },
+  async 'it changed between the look and the order: looked at again'() {
+    const w = world(); w.refuse = ['rate_changed', 'Another price now.']; good(await w.pyl(['online', shop()])); assert.deepStrictEqual([w.bought, w.cards.length], [2, 1]);
+    w.refuse = ['limit_reached', 'Too much.']; good(await w.pyl(['online', shop({ 'server/main.js': 'three' })]), 1); w.close();
+  },
+  async 'going back: a new version, the data stays; a higher fee asks'() {
+    const pages = { name: 'shop', parts: { site: SHOP.parts.site } }, w = world(), d = shop(); good(await w.pyl(['online', d])); fs.writeFileSync(path.join(d, 'server/main.js'), 'two'); good(await w.pyl(['online', d]));
+    assert.match(good(await w.pyl('back shop')), /as it was in version before|that’s version 3 now.*data stayed/); assert.deepStrictEqual([w.did('back')[0].with_data, w.cards.length], [false, 1]); good(await w.pyl('back shop 2 --with-data')); assert.deepStrictEqual([w.did('back')[1].version, w.did('back')[1].with_data], [2, true]);
+    fs.writeFileSync(path.join(d, 'cloud.json'), JSON.stringify(pages)); good(await w.pyl(['online', d, '--drop', 'data'])); w.x.tier = 'Free'; w.x.month_micros = 0; good(await w.pyl('back shop 1')); assert.deepStrictEqual([w.cards.length, w.cards[1].title, w.did('back').at(-1).tier], [2, 'Go back with The Shop, for $10 a month', 'Basic']);
+    good(await w.pyl('back shop x'), 64); w.fails = {}; assert.match(good(await w.pyl('back shop 2'), 1), /didn’t go online.*still online/); w.close();
+  },
+  async 'its own domain: the lines, no waiting; its agent hears the rest'() {
+    const w = world(); good(await w.pyl(['online', shop()])); assert.match(good(await w.pyl('domain shop moss.test')), /CNAME {2}moss\.test {2}→ {2}shop\.pylon\.test\n.*TXT/); assert.match(good(await w.pyl('show shop')), /moss\.test waits/);
+    for (const state of ['online', 'leads_elsewhere', 'lost', 'given_up', 'waiting']) w.events.push({ n: ++w.n, what: 'domain', id: w.x.id, name: 'shop', domain: 'moss.test', state });
+    await until(() => w.news.length > 3); await sleep(20); assert.deepStrictEqual(w.news.map((m) => m.text), ['moss.test leads to shop', 'moss.test no longer leads to shop', 'moss.test went to another account', 'moss.test was given up']); assert(w.news.every((m) => m.full.startsWith('[From Pylon, not the user]'))); good(await w.pyl('domain shop moss.test --remove')); w.close();
+  },
+  async 'down, and well again: said once; a removed one leaves the panel'() {
+    const w = world(); good(await w.pyl(['online', shop()])); const ev = (what, more) => w.events.push({ n: ++w.n, what, id: w.x.id, name: 'shop', ...more });
+    w.x.health = 'down'; ev('health', { health: 'down', why: 'api doesn’t answer' }); await until(() => w.news.length); assert.deepStrictEqual([w.news.map((m) => m.text), w.online.mark('p1')], [['shop is down'], 'bad']);
+    w.x.health = 'well'; ev('health', { health: 'well' }); await until(() => w.online.mark('p1') === 'ok'); assert.deepStrictEqual([w.news.length, w.online.mark('p1')], [1, 'ok']);
+    ev('state', { state: 'gone' }); w.x = null; await until(() => !w.online.names('p1').length); assert.deepStrictEqual([w.online.names('p1'), w.online.mark('p1')], [[], '']); w.close();
+  },
+};
+
+(async () => {
+  let bad = 0;
+  await Promise.all(Object.entries(TESTS).map(async ([name, f]) => { let t; try { await Promise.race([f(), new Promise((_, no) => { t = setTimeout(() => no(new Error('hangs')), 20000); })]); } catch (e) { bad++; console.error(`${name}: ${e.stack.slice(0, 1800)}`); } clearTimeout(t); }));
+  fs.rmSync(dir, { recursive: true, force: true });
+  if (!bad) console.log(`A project online: ${Object.keys(TESTS).length} ways, all right.`);
+  process.exit(bad ? 1 : 0);
+})();

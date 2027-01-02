@@ -9,10 +9,11 @@ const KEEP = require('./keep');
 const { wait } = require('./cloud');
 const { told } = require('./cloud-words');
 const PYLON = require('./cloud-pylon-cmd');
+const PROJECT = require('./cloud-project-cmd');
 
 const WAITS = 25; // seconds (a call of account.js ends after 30)
 const EARLY = 5000; // ms: an answer without news that came sooner than this didn't wait for any
-const FOR_AGENTS = ['near_tier', 'tier', 'move_stopped', 'tier_full', 'held', 'data_goes_soon', 'confirm', 'backup_failed', 'restore_failed', ...PYLON.HEARS];
+const FOR_AGENTS = ['near_tier', 'tier', 'move_stopped', 'tier_full', 'held', 'data_goes_soon', 'confirm', 'backup_failed', 'restore_failed', ...PYLON.HEARS, ...PROJECT.HEARS];
 
 class Events {
   // o: { account, cloud, asks: cloud-asks.js's, file, tell(task, { text, full }),
@@ -82,7 +83,7 @@ class Events {
   say(me, e) {
     const to = this.hears(me.of[e.id]);
     if (!to) { this.drop(me, (x) => x.id === e.id && x.what === e.what); me.left = [...(me.left || []), e].slice(-50); delete me.stops[e.id]; this.save(); return; }
-    const asked = ['move_stopped', 'confirm'].includes(e.what) && this.card(me, e, to.task), words = PYLON.HEARS.includes(e.what) ? PYLON.told(e, to.by) : told(e, !!asked, to.by);
+    const asked = ['move_stopped', 'confirm'].includes(e.what) && this.card(me, e, to.task), own = [PYLON, PROJECT].find((x) => x.HEARS.includes(e.what)), words = own ? own.told(e, to.by) : told(e, !!asked, to.by);
     if (words) this.o.tell(to.task, words);
   }
   // No agent was there to hear it: told once there is one.
