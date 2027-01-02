@@ -37,7 +37,7 @@ class Waits extends EventEmitter {
   // The connection: the window's while it shows that Mac; else one of its own, only while something waits.
   use(link) {
     if (link && this.own) { this.own.end(); this.own = null; }
-    if (!link && this.h.out.some((m) => !m.sent && !m.no && !m.sure)) link = this.own = this.own || this.o.outside(() => new Link(Object.assign({ home: false }, this.h)).start());
+    if (!link && (this.held || this.h.out.some((m) => !m.sent && !m.no && !m.sure))) link = this.own = this.own || this.o.outside(() => new Link(Object.assign({ home: false }, this.h)).start());
     if (link === this.link) return;
     this.link = link || null;
     if (!link) return;
@@ -50,10 +50,13 @@ class Waits extends EventEmitter {
   }
   // Nothing waits any more: its own connection goes.
   rest() {
-    if (!this.own || this.link !== this.own || this.h.out.some((m) => !m.sent && !m.no && !m.sure)) return;
+    if (this.held || !this.own || this.link !== this.own || this.h.out.some((m) => !m.sent && !m.no && !m.sure)) return;
     if (this.own.calls.size) { const t = setTimeout(() => this.rest(), 5000); if (t.unref) t.unref(); return; } // (devices.js asks over it)
     this.own.end(); this.own = this.link = null;
   }
+
+  // Something else needs the connection for a while (src/moving-main.js).
+  hold(on) { this.held = Math.max(0, (this.held || 0) + (on ? 1 : -1)); if (!on) this.rest(); else if (!this.link) this.use(null); }
 
   // files: among those being written with (attach-main.js); they're moved here. q: the question it answers ({ id, choice, picked }). → its number
   say({ task, text, files, q }) {

@@ -297,8 +297,7 @@ Connections:
   pyl setup <conn> now | done | problem …    when you set one up: how it goes (pyl setup help)
 
 Using them:
-  pyl web <conn> <action>                    its website, in a tab the user can watch: open, read, click,
-                                             type, screenshot, requests, guide… (pyl web help)
+  pyl web <conn> <action>                    its website, in a tab the user can watch: open, read, click… (pyl web help)
   pyl api <conn> <METHOD> <path>             an API; Pylon adds the sign-in
   pyl ssh <conn> -- <command>                a server; also put and get files
   pyl run <conn> <script | function>         your code, with Pylon signing every call
@@ -329,6 +328,7 @@ More:
   pyl <app> …                                each app: ${Object.values(APPS).filter((x) => x.cmd && x.cmd !== 'apps').map((x) => x.cmd).join(', ')} (pyl <app> help)
   pyl skills                                 when each app fits; pyl <app> guide: how to use one
   pyl pylon …                                changing Pylon itself (only for its agents)
+  pyl move to | back "<Pylon>" <names>…      agents and projects to another Pylon of the user’s, and back
   pyl remote ["<Mac>" list | show | log …]   look into the Pylon on another Mac (only for those agents)
 
 Some commands wait for the user, then carry on. Exit codes: 0 done · 1 failed · 2 the user said no · 3 needs
@@ -339,6 +339,27 @@ const CLOUD_LINE = 'pyl cloud …                                websites, serve
 // Where the map's list of apps ends: the apps installed here go in before it.
 const HELP_APPS_END = '\n\nSome commands wait for the user';
 const AREA_HELP = {
+  move: `pyl move — agents and projects to another Pylon of the user's (on a server, say), and back.
+An agent takes its team along and its project's files; a project takes its agents. They work in one place only: there, and
+rest here, until they're brought back. Nothing is deleted. Run it on the Mac that's connected with the other one.
+
+  pyl move                                 the Pylons this one is connected with, and who works elsewhere
+  pyl move "<Pylon>"                       its agents and projects
+  pyl move look "<name>"…                  how big it is, about how long it takes, and what stays behind
+  pyl move to "<Pylon>" "<name>"…          moves them; waits for the end (--no-wait: not)
+  pyl move back "<Pylon>" "<name>"…        brings them back, with what changed there
+  pyl move status                          the moves on their way and the last ones, with what came of each
+  pyl move stop [<id>]                     calls one off: all stays where it was
+  pyl move wake "<agent>"                  has it work here again when the other Pylon is gone for good, without what it did there
+
+Goes: the conversation, memory, folder, hooks, the project's files and its versions, its jobs, the names and memos of connections.
+Hooks arrive paused: the user turns them on. Sign-ins, passwords and keys never go: what's missing there is listed after.
+Left behind and named: what's fetched or built again (node_modules, build output) and files that may hold keys (.env, *.pem).
+Files like that in what was saved earlier (git) can't be left out: it stops and names them; --keys-seen once the user says they may go.
+Cut off (no network, a restart), it goes on by itself.
+A file changed in both places is kept twice: the one that came has “(from <Pylon>)” in its name.
+The workspace's notes, sheets, designs, files and calendar go along when the user moves the whole workspace, with the page's own button:
+not with this command, which takes agents and projects.`,
   remote: `pyl remote — look into the Pylon on another Mac this one can open, to find out why things go wrong there.
 Only reads. For the agents that change Pylon; that Pylon shows that you look. List first, then fetch what you need.
 
@@ -3915,7 +3936,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       const line = (t) => {
         const up = t.parent && conns.task(t.parent);
         const q = asking ? asking(t.id) : '', said = q && (!me || (t.ws || '') === (me.ws || '')), state = `${t.status === 'running' ? ' · working' : ''}${t.status === 'needs' || q ? ' · waiting for the user' + (said ? ` (asks: “${firstLine(q).slice(0, 80)}”)` : q ? ' (a question)' : '') : ''}`;
-        return `${t.name} (${t.id}) · ${o.wsName ? o.wsName(t.ws) : t.ws}${up ? ' · under ' + up.name : ''}${t.piece ? ' · temporary' : ''}${o.project && o.project.ofAgent(t) ? ' · on ' + o.project.ofAgent(t) : ''}${me && t.id !== me.id && !live.some((x) => x.parent === t.id) && every.some((x) => x.parent === t.id) ? ' · leads ' + every.filter((x) => x.parent === t.id).length : ''}${state}${t.id === ctx.task ? ' · you' : ''}\n    ${firstLine(t.about) || '(no about line)'}`;
+        return `${t.name} (${t.id}) · ${o.wsName ? o.wsName(t.ws) : t.ws}${t.away ? ` · ${t.away.sure ? 'works on' : 'on its way to'} ${t.away.to}, not here (pyl move)` : ''}${up ? ' · under ' + up.name : ''}${t.piece ? ' · temporary' : ''}${o.project && o.project.ofAgent(t) ? ' · on ' + o.project.ofAgent(t) : ''}${me && t.id !== me.id && !live.some((x) => x.parent === t.id) && every.some((x) => x.parent === t.id) ? ' · leads ' + every.filter((x) => x.parent === t.id).length : ''}${state}${t.id === ctx.task ? ' · you' : ''}\n    ${firstLine(t.about) || '(no about line)'}`;
       };
       return { out: live.map(line).join('\n') + (o.teamFile ? `\n\nTheir names, what they're for, who leads whom and their projects: ${o.teamFile.path(ctx)} (edit it to change them)` : ''), code: 0 };
     }
@@ -4092,7 +4113,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     let sub = argv[0];
     if (sub === 'list' || sub === 'ls') { argv = argv.slice(1); sub = ''; } // (the rest is words, also “new”)
     // One of someone else's shared project: it works there, and its words are theirs.
-    const elsewhere = (t) => (t.there ? ` · on ${o.thereFrom ? o.thereFrom(t) : 'someone'}’s Mac` : '');
+    const elsewhere = (t) => (t.there ? ` · on ${o.thereFrom ? o.thereFrom(t) : 'someone'}’s Mac` : t.away ? ` · ${t.away.sure ? 'works on' : 'on its way to'} ${t.away.to}, not here (pyl move)` : '');
     // Where a task is at, in a line: what it's waiting for, its last words or command, or its answer.
     const atNow = (t) => {
       if (t.status === 'needs') return t.waiting === 'sign-in' ? 'waiting for the user to sign in' : t.waiting === 'approval' ? 'waiting for the user to approve a step' : 'waiting for the user';
@@ -5647,6 +5668,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (verb === 'hooks' || verb === 'hook' || verb === 'watch') return logged(() => verb === 'watch' ? watchCmd(argv.slice(1), who, ctx) : hooksCmd(argv.slice(1), who, ctx), verb === 'watch' ? String(argv[1] || '') : '');
     if (verb === 'on' || verb === 'triggers' || verb === 'trigger') return { out: 'Triggers are now hooks: an agent’s own. pyl hooks help.', code: 64 };
     if (verb === 'remote') return logged(() => (o.remoteCmd ? o.remoteCmd(argv.slice(1), ctx) : { out: 'Not available here.', code: 3 }), '');
+    if (verb === 'move') return logged(() => (o.movingCmd ? o.movingCmd(argv.slice(1), ctx, who) : { out: 'Not available here.', code: 3 }), '');
     if (verb === 'devices') return logged(() => devicesCmd(argv.slice(1), who, ctx), '');
     if (verb === 'email') return logged(() => emailCmd(argv.slice(1), who, ctx), String(argv[2] || ''));
     if (verb === 'access') return logged(() => accessCmd(argv.slice(1), who, ctx));

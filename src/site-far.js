@@ -9,8 +9,11 @@ const { BaseWindow, Menu, dialog } = require('electron');
 
 // On a server nobody sits at the screen: the window takes the keyboard, and a page left alone shows where it writes.
 const ALONE = process.platform === 'linux';
-const FLY = 6, FLY_BYTES = 250e3; // pictures on their way at once: enough for a line where each takes a while, few enough to stay now
+// Pictures on their way at once: enough for a line where each takes a while, few enough to stay now. How many bytes, the line
+// says itself (Viewer.line): 250 KB at least, 1 MB at most.
+const FLY = 20, FLY_LEAST = 250e3, FLY_MOST = 1e6;
 const EVERY = 45; // while much of it moves (a scroll): 20 a second. A picture takes some 10 ms to make, on Pylon's own thread.
+const SCROLLS = 150; // no turn of the wheel for this long: it isn't scrolled any more
 const REST = 200; // nothing big moved for this long: sharp again
 const KEYS = { ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down', Enter: 'Return', ' ': 'Space' };
 const NAMED = /^(Left|Right|Up|Down|Return|Space|Tab|Backspace|Delete|Escape|Home|End|PageUp|PageDown|F\d{1,2})$/;
@@ -56,41 +59,69 @@ function changed(was, now, w, h) {
 class Viewer {
   constructor(P, seat, a) {
     Object.assign(this, { P, seat, g: Number(a.g) || 0, half: Number(a.k) < 1.5 }); // g: this look's number; what's of an earlier one is let go
-    this.fly = new Map(); this.bytes = 0; this.n = 0;
+    this.fly = new Map(); this.bytes = 0; this.n = 0; // number → { b, at, done }: on their way
+    this.done = 0; this.most = FLY_LEAST; this.least = 0; this.leastAt = 0;
     this.img = null; this.last = null; this.was = null; this.size = '';
     this.moving = false; this.bigAt = 0; this.sentAt = 0; this.rest = null; this.soon = null;
   }
   picture(i) { this.img = i; this.imgAt = Date.now(); this.go(); }
-  drew(n) { for (const [k, b] of this.fly) if (k <= n) { this.fly.delete(k); this.bytes -= b; } this.go(); }
-  full() { return this.fly.size >= FLY || (this.fly.size > 0 && this.bytes > FLY_BYTES); }
+  drew(n) {
+    let f = null;
+    for (const [k, x] of this.fly) if (k <= n) { this.fly.delete(k); this.bytes -= x.b; this.done += x.b; f = x; }
+    if (f && f.b > 30e3) this.line(f);
+    if (this.more && !this.full()) this.more();
+    this.go();
+  }
+  // What the line holds: how fast it takes them, times how long one takes when nothing's in its way. More than that, so that
+  // it grows where there's room; once they queue, each takes longer, and it stops growing.
+  line(f) {
+    const now = Date.now(), took = Math.max(1, now - f.at);
+    if (!this.least || took < this.least || now - this.leastAt > 10000) { this.least = took; this.leastAt = now; }
+    const holds = (this.done - f.done) / took * this.least * 1.5;
+    this.most = Math.min(FLY_MOST, Math.max(FLY_LEAST, this.most + (holds - this.most) * 0.3));
+  }
+  full() { return this.fly.size >= FLY || (this.fly.size > 0 && this.bytes > this.most); }
   go(sharp) {
     if ((!this.img && !sharp) || this.full() || this.soon) return;
     const now = Date.now();
     if (this.moving && !sharp && now - this.sentAt < EVERY) { this.soon = setTimeout(() => { this.soon = null; this.go(); }, EVERY - (now - this.sentAt)); return; }
     if (this.img) this.at = this.imgAt; // when it was made
-    const i = this.img || this.last, { width: w, height: h } = i.getSize(), px = i.toBitmap(), size = `${w}x${h}`;
+    const i = this.img || this.last, { width: w, height: h } = i.getSize(), size = `${w}x${h}`, all = { x: 0, y: 0, width: w, height: h };
     this.img = null; this.last = i;
-    const all = { x: 0, y: 0, width: w, height: h };
-    let r = sharp || !this.was || this.size !== size ? all : changed(this.was, px, w, h);
-    this.was = px; this.size = size;
-    if (!r) return;
-    // Much of it moves: whole and half as sharp, for as long as it does.
-    if (!sharp && r.width * r.height > w * h / 4) {
-      if (now - this.bigAt < 150) this.moving = true;
-      this.bigAt = now;
+    // While much of it moves: whole and half as sharp. Made smaller first, and only then compared: on a server each of
+    // these steps takes long, and they're all on Pylon's own thread.
+    const small = this.moving && !sharp && this.size === size;
+    const halve = (p, r) => p.resize({ width: Math.max(1, Math.round(r.width / 2)), height: Math.max(1, Math.round(r.height / 2)), quality: 'good' });
+    let p, r = all;
+    if (small) {
+      p = w > 1000 ? halve(i, all) : i;
+      const z = p.getSize(), px = p.toBitmap(), was = this.less;
+      this.less = px;
+      const n = was && was.length === px.length ? changed(was, px, z.width, z.height) : { width: z.width, height: z.height };
+      if (!n) return;
+      // (A small thing that moves on by itself doesn't keep the rest of it unsharp.)
+      if (n.width * n.height > z.width * z.height / 4) { this.bigAt = now; this.rests(); }
+    } else {
+      const px = i.toBitmap();
+      if (!sharp && this.was && this.size === size) r = changed(this.was, px, w, h);
+      this.was = px; this.size = size; this.less = null;
+      if (!r) return;
+      if (!sharp && r.width * r.height > w * h / 4) {
+        if (now - this.bigAt < 150) { this.moving = true; this.rests(); if (this.P.cast(this, w, h)) return; }
+        this.bigAt = now;
+      }
+      // Half: for a screen that shows no more than that.
+      const half = this.half && w > 1000;
+      if (half) { const x = r.x & ~1, y = r.y & ~1; r = { x, y, width: Math.min(w - x, r.width + 3 & ~1), height: Math.min(h - y, r.height + 3 & ~1) }; }
+      p = r.width === w && r.height === h ? i : i.crop(r);
+      if (half) p = halve(p, r);
     }
-    if (this.moving) { clearTimeout(this.rest); this.rest = setTimeout(() => this.settle(), REST); }
-    const small = this.moving && !sharp;
-    if (small) r = all;
-    // Half: also for a screen that shows no more than that.
-    const half = (small || this.half) && w > 1000;
-    if (half) { const x = r.x & ~1, y = r.y & ~1; r = { x, y, width: Math.min(w - x, r.width + 3 & ~1), height: Math.min(h - y, r.height + 3 & ~1) }; }
-    let p = r.width === w && r.height === h ? i : i.crop(r);
-    if (half) p = p.resize({ width: Math.max(1, Math.round(r.width / 2)), height: Math.max(1, Math.round(r.height / 2)), quality: 'good' });
-    const d = p.toJPEG(small ? 50 : r.width * r.height < 200000 ? 85 : 72);
+    this.send(p.toJPEG(small ? 50 : r.width * r.height < 200000 ? 85 : 72), r, [w, h]);
+  }
+  send(d, r, s) {
     this.sentAt = Date.now();
-    this.fly.set(++this.n, d.length); this.bytes += d.length;
-    const say = { v: this.P.id, g: this.g, n: this.n, b: [r.x, r.y, r.width, r.height], s: [w, h], d: d.toString('base64') };
+    this.fly.set(++this.n, { b: d.length, at: this.sentAt, done: this.done }); this.bytes += d.length;
+    const say = { v: this.P.id, g: this.g, n: this.n, b: [r.x, r.y, r.width, r.height], s, d: d.toString('base64') };
     if (this.seat.phone) this.ifClear(say, this.at); else this.seat.link.loose('site', say);
   }
   // To a phone no picture goes while a password's words show on the page (phone-page.js), or while that can't be told:
@@ -103,6 +134,7 @@ class Viewer {
     clearTimeout(this.later);
     this.later = setTimeout(() => { if (!this.ended && !this.P.wc.isDestroyed()) this.P.begin(); }, 400);
   }
+  rests() { clearTimeout(this.rest); this.rest = setTimeout(() => this.settle(), REST); }
   settle() { if (this.full()) { this.rest = setTimeout(() => this.settle(), 50); return; } this.moving = false; clearTimeout(this.soon); this.soon = null; this.go(true); }
   end() { this.ended = true; clearTimeout(this.later); clearTimeout(this.rest); clearTimeout(this.soon); this.soon = this.rest = null; this.img = this.last = this.was = null; this.go = () => {}; }
 }
@@ -112,6 +144,7 @@ class Page {
   constructor(F, t) {
     this.F = F; this.t = t; this.wc = t.wc; this.id = t.wc.id;
     this.seen = new Map(); // seat → its Viewer
+    this.casting = null; this.wheelAt = 0;
     this.by = null; this.byAt = 0; // whoever used it last
     this.box = null; this.b = null; // the window it's in meanwhile; where the device has it
     this.ended = false; this.waits = new Map();
@@ -141,11 +174,39 @@ class Page {
   // for until it's there, and as large as the page is now: less often each time. (Begun once the page is in its window: begun before, one that had drawn already gave none.)
   begin(wait = 60) {
     clearTimeout(this.first);
+    if (this.casting) this.casting.end();
     if (this.ended || this.wc.isDestroyed()) return;
     this.wc.beginFrameSubscription(false, (i) => { if (!i.isEmpty()) for (const v of this.seen.values()) v.picture(i); });
     this.wc.invalidate();
     const fits = (i) => { const p = i.getSize(), b = this.t.view.getBounds(); return Math.abs(p.height - p.width * b.height / b.width) < 3; };
     this.first = setTimeout(() => { if (!this.wc.isDestroyed() && [...this.seen.values()].some((v) => !v.last || !fits(v.last))) this.begin(Math.min(2000, wait * 1.5)); }, wait);
+  }
+  // While someone scrolls, Chromium itself makes the pictures, half as sharp and on a thread of its own: made here, they took
+  // all of Pylon's on a server. Only then: what else moves (a film, a small thing that turns) is looked at in Viewer.go.
+  // Not in a tab left alone (no debugger), nor for a phone (each of its pictures is asked about first).
+  cast(v, w, h) {
+    if (!ALONE || this.casting || this.t.manual || this.seen.size !== 1 || v.seat.phone || Date.now() - this.wheelAt > SCROLLS) return false;
+    const wc = this.wc, all = { x: 0, y: 0, width: w, height: h }, n = w > 1000 ? 2 : 1;
+    const got = (e, m, p, s) => {
+      if (m !== 'Page.screencastFrame' || s || this.casting !== c) return;
+      const at = Date.now();
+      // The next one is made once this one is answered: so never more than the line takes. (Chromium has up to three unanswered:
+      // each is answered, or it makes fewer and fewer.)
+      c.owed.push(() => { const a = setTimeout(() => this.t.cdp('Page.screencastFrameAck', { sessionId: p.sessionId }).catch(() => {}), Math.max(0, EVERY - (Date.now() - at))); c.next.push(a); });
+      v.send(Buffer.from(p.data, 'base64'), all, [w, h]);
+      if (!v.full()) v.more();
+    };
+    const c = this.casting = { owed: [], next: [], end: () => {
+      this.casting = null; clearInterval(c.look); c.next.forEach(clearTimeout); v.more = null; v.moving = false; clearTimeout(v.rest);
+      wc.debugger.off('message', got);
+      if (!wc.isDestroyed()) this.t.cdp('Page.stopScreencast').catch(() => {});
+    } };
+    v.more = () => { for (const f of c.owed.splice(0)) f(); };
+    clearTimeout(this.first); wc.endFrameSubscription(); clearTimeout(v.rest);
+    wc.debugger.on('message', got);
+    c.look = setInterval(() => { if (this.casting === c && (Date.now() - this.wheelAt > SCROLLS || this.seen.size !== 1)) { c.end(); this.begin(); } }, 40);
+    this.t.cdp('Page.startScreencast', { format: 'jpeg', quality: 50, maxWidth: Math.round(w / n), maxHeight: Math.round(h / n) }).catch(() => { if (this.casting === c) { c.end(); this.wheelAt = 0; this.begin(); } });
+    return true;
   }
   say(d) { for (const v of this.seen.values()) v.seat.link.loose('site', Object.assign({ v: this.id, g: v.g }, d)); }
   // Used at the home itself meanwhile (both have it open): there.
@@ -220,7 +281,7 @@ class Page {
     else if (x.t === 'down' || x.t === 'up') {
       if (x.t === 'down' && !this.t.manual && !this.t.agents) this.t.cdp('Page.setInterceptFileChooserDialog', { enabled: true }).catch(() => {}); // (an agent's click turns it off after it)
       send({ type: x.t === 'down' ? 'mouseDown' : 'mouseUp', ...this.at(x), button, clickCount: Math.min(3, Math.max(1, x.c | 0)) });
-    } else if (x.t === 'wheel') send({ type: 'mouseWheel', ...this.at(x), deltaX: -Number(x.dx) || 0, deltaY: -Number(x.dy) || 0, hasPreciseScrollingDeltas: true, canScroll: true });
+    } else if (x.t === 'wheel') { this.wheelAt = Date.now(); send({ type: 'mouseWheel', ...this.at(x), deltaX: -Number(x.dx) || 0, deltaY: -Number(x.dy) || 0, hasPreciseScrollingDeltas: true, canScroll: true }); }
     else if (x.t === 'key') return this.key(String(x.k || ''), send, x.p !== false);
     else if (x.t === 'text') return this.text(String(x.s || '').slice(0, 100000));
     else if (x.t === 'paste') return this.paste(String(x.s || '').slice(0, 1000000), send);
@@ -279,6 +340,7 @@ class Page {
   end() {
     if (this.ended) return;
     this.ended = true; clearTimeout(this.first);
+    if (this.casting) this.casting.end();
     for (const v of this.seen.values()) v.end();
     this.seen.clear(); this.waits.clear();
     const t = this.t;

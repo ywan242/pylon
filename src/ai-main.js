@@ -8,6 +8,7 @@ const { forgetModels: forgetCodexModels, findCodex, codexAuth } = require('./cod
 const AGY = require('./antigravity');
 const USE = require('./usage');
 const TROUBLE = require('./trouble');
+const FAR = require('./signin-far');
 // Handed in (main.js, give):
 //   cli-main: checkSetup
 //   ground: trace sendPages TEST_COPY findAgy agyAuth signIns signInTabs pushState
@@ -206,13 +207,15 @@ async function agentStatus() {
   if (testAuth) for (const [id, f] of [['claude', c], ['codex', x], ['antigravity', g]]) if (testAuth[id] === 'missing') f.ok = false;
   return {
     agent: settings.get('agent'), models: settings.get('models'), efforts: settings.get('efforts'), options: await agentOptions(c, x), voice: voice ? voice.name() : '',
-    claude: { found: c.ok, path: c.path, version: c.version, auth, signingIn: signIns.claude.busy ? { url: signIns.claude.url } : null },
-    codex: { found: x.ok, path: x.path, version: x.version, auth: xauth, signingIn: signIns.codex.busy ? { url: signIns.codex.url } : null },
-    antigravity: { found: g.ok, path: g.path, version: g.version, auth: { signedIn: gauth.signedIn, method: gauth.method }, signingIn: signIns.antigravity.busy ? { url: signIns.antigravity.url } : null, app: fs.existsSync('/Applications/Antigravity.app') },
+    claude: { found: c.ok, path: c.path, version: c.version, auth, signingIn: signIns.claude.now(), said: signIns.claude.said || '' },
+    codex: { found: x.ok, path: x.path, version: x.version, auth: xauth, signingIn: signIns.codex.now(), said: signIns.codex.said || '' },
+    antigravity: { found: g.ok, path: g.path, version: g.version, auth: { signedIn: gauth.signedIn, method: gauth.method }, signingIn: signIns.antigravity.now(), no: FAR.on ? 'Not on a server yet' : '', app: fs.existsSync('/Applications/Antigravity.app') },
     bridge: bridgePath(), url,
     httpSetup: `URL: ${url}\nHeader: Authorization: Bearer ${conf.token}`,
   };
 }
+// The AIs signed in here. (A failed look throws.)
+const signedHere = async () => { const st = await agentStatus(); return Object.keys(AI_NAME).filter((id) => st[id] && st[id].found && st[id].auth && st[id].auth.signedIn); };
 
 // An AI's program, installed when it isn't on this Mac yet (Connect, here and in talk-main.js). → { ok }, or { ok: false, message };
 // installing: another press was first, and is signing in already.
@@ -242,8 +245,9 @@ async function installed(id) {
 // line finishes it by itself (its page sends the user back to it on this Mac).
 function onSignInOpen(id, url) {
   signInTabs[id] = { url };
-  shell.openExternal(url).catch(() => {});
-  sendPages('login', { id, state: 'waiting', url });
+  const now = signIns[id].now();
+  if (!now.type && !now.quiet && !now.away) shell.openExternal(url).catch(() => {}); // (a code to type there is read first, and a phone or the owner's Mac opens it itself: a button there does)
+  sendPages('login', Object.assign({ id, state: 'waiting', url }, now));
 }
 function onSignInDone(id, r) {
   delete signInTabs[id];
@@ -384,5 +388,5 @@ function aiGo(id, k) {
 
 module.exports = { take,
   agentName, friendly, onToolCall, claudeDefaultModel, updateAgents, agentOptions, agyModelsNow, testAuthNow, setTestAuth,
-  agentStatus, installed, onSignInOpen, onSignInDone, subagentEnv, AI_NAME, aiTrouble, aiView, aiNeeds, aiKey, aiOf, aiHit, aiUntil, aiTry, aiClear, aiPaused,
+  agentStatus, signedHere, installed, onSignInOpen, onSignInDone, subagentEnv, AI_NAME, aiTrouble, aiView, aiNeeds, aiKey, aiOf, aiHit, aiUntil, aiLook, aiTry, aiClear, aiPaused,
   aiResume };

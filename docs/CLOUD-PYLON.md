@@ -2,7 +2,7 @@
 
 They order a machine with a Pylon on it from Cloud (docs/ACCOUNT.md). Once it's ready this Pylon connects with it by itself, as with
 another Mac of theirs (docs/DEVICES.md): they ordered it, so nothing is asked. Only the user's devices can open its backups.
-There's no screen yet: what one needs is below.
+Its screens are at the end.
 
 | File | What's in it |
 |---|---|
@@ -12,6 +12,11 @@ There's no screen yet: what one needs is below.
 | src/cloud-keys.js | the sealed file, and this device's keys to the backups |
 | src/cloud-seal.js | seals (JWE) to and from the machine, whether a seal is that machine's, keys of 28 letters |
 | src/on-server-keys.js | on the rented machine: takes the devices' keys and hands them to root |
+| src/cloud-page.js | what its screens show and what a press sets going: an order with what it needs first, the AIs there, moving, removing |
+| ui/pages/cloud.html, cloud.js, cloud-words.js | its page, `browser://cloud/`; cloud-words.js is only words and which row comes when, for the phone too |
+| src/devices-menu.js | what the menu of devices says of it |
+| src/home-ai.js | on the machine: the AIs there, for its owner's Macs (docs/SERVER-SIGNIN.md) |
+| scripts/check-cloud-page.js | the page, the menu and what goes on by itself |
 | scripts/check-cloud-pylon.js | all of it with a Cloud and machines played in it (`npm run check`) |
 | scripts/check-cloud-pylon-cmd.js | its commands, the same way |
 
@@ -74,13 +79,37 @@ In `pyl cloud`, hooked into cloud-cmd.js and cloud-events.js:
 - The one that ordered it hears `ready`, `needs_key`, `remove_failed`, `start_failed`, and `machine` when it was restarted by itself or a key
   didn't open it. What its command is waiting for is in that command's answer, and isn't told again.
 
+## The screens
+
+Drawn in the design "Pylon Cloud", 1.1 to 1.14. All of it is this Mac's own, also while another Pylon is shown. Nothing of it shows
+unless the three services are set and Cloud has an offer (or there is one already). Names, prices and sizes come from Cloud.
+
+- The row at the foot of the left panel and its menu: one more device. Being set up, paused or waiting for its key it opens its page;
+  otherwise it's shown in the window. The dot: something on a Pylon that isn't shown waits for the user. While another Pylon is shown its
+  panel hears both by the event `place` (there.js), since that Pylon can't know them.
+- `browser://cloud/` is where one is ordered, `browser://cloud/?id=<number>` that one's page. From another page: `cloud-pylon-order`,
+  `cloud-pylon-open {id}`, `cloud-pylon-back {id}`.
+- `cloud-pylon-state` gives what's below and more (`view()` in cloud-page.js); `cloud-pylon-do {do, id, …}` takes what's below by `id`, and:
+  `look`, `order` (with `move`: the workspaces), `open-again`, `cancel`, `ai {ai, what}`, `move {ws, dir, keysSeen}`, `keep-here {ws}`, `remove`, `stay`. No agent can press it.
+- One press orders. What's in the way (signing in, a card, a bill, a limit) opens in the browser, and the same order goes on after it for
+  half an hour: same offer, size and price. At another price, or with another account signed in, it ends and asks for a new press.
+  An order whose answer was lost (`lost`) opens its page once it's in the list; the next press never orders a second one.
+- The ticked workspaces move by themselves each once the AIs its agents run on are signed in there (`needs`). One that isn't signed in on this Mac either isn't
+  waited for; none left, or only another one: either of the two will do (docs/MOVING.md, "Whole workspaces").
+  One with files that may hold keys waits, the others go on: the user moves it all, or keeps it here (`keep-here`). Until then it needs them.
+- Removing brings everything back first, by what the machine says it has: every workspace with agents, projects, notes, files or the like in it, also one made
+  there. Something didn't come back: it isn't removed. What is only there after that, files left there as they may hold keys, what no move takes along (`lost`), or a machine that doesn't say what it has (`move-left`; `move-there` may be a guess, for showing only): the user is asked.
+  Something still on its way there is stopped first; a machine that went silent meanwhile is asked about too. Removed anyway, nothing waits for it any more (`move-forget`).
+- The paper key is in the page only while it's looked at; it goes when the page leaves the screen. The voice never gets this page's words (`ownKeys`, screen-main.js).
+- A test copy never opens the browser: `test-opened` gives the addresses. `test-cloud {page, side}` shows made-up states. Ask both from a page.
+
 ## For a screen
 
 `account-pylons` gives `{ on, down, at, list }`; the event `account` says look again. `down`: why Cloud can't be asked; the list is then of `at`. Each:
 
 - `state`: `setting_up` (`step`: `system`, `pylon`, `starting`, `connecting`), `needs_key` (`keys`: how many of this device's may open it; 0: the paper),
   `restoring`, `running`, `pausing`, `paused` (`pausedFor`), `starting`, `changing`, `backing_up`, `removing`, `copy` (removed; its backup is kept until `keptUntil`).
-- `health`: `ok`, `care`, `down`, with Cloud's words in `why` and `help`. `version`, `update` (the one that's ready), `updateFailed`, `disk`, `memory` (0 to 1).
+- `health`: `ok`, `care`, `down`, with Cloud's words in `why` and `help`, since `healthSince`. `version`, `update` (the one that's ready), `updateFailed`, `disk`, `memory` (0 to 1).
 - `backup`: `{ last, bytes, failed, onlyYou }`. `onlyYou` is true once a device of theirs has a key: say "only you can open them" only then.
 - `home`: the connection here, `''` when this Mac has none. `orderedHere`. `tier`, `month` (micros), `confirm` (what the bank wants).
 - `fault`: why it isn't connected yet: `bad_link`, `used`, `has_device` (a device connected once, so it lets no other in this way: from that device, or remove it and order again), or a word of link.js. `said`: `{ do, result, why, at }` of the last thing asked (`key`: `wrong_key`).

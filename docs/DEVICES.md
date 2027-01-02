@@ -96,7 +96,7 @@ a few seconds shows nothing. What was last seen stays to read.
 ### When a Mac is offline, on screen
 
 Nothing lies over the window: the last screen stays, readable, and nothing in it moves (the design “When a Mac is offline”). The words
-are `ui/pages/offline.js`'s, for the Mac and the phone alike.
+are `ui/pages/offline.js`'s, for the Mac and the phone alike. A Pylon in the cloud is “down”, never “offline”, unless this Mac has no internet itself.
 
 - `src/there.js` says it to its pages (`off`: the Mac's name, since when, what waits), 15 s after the connection went (`GAP_MS`); a shorter
   gap says nothing. That it opens and nobody answers (15 s) brings this Mac's own Pylon back, with a word.
@@ -107,6 +107,7 @@ are `ui/pages/offline.js`'s, for the Mac and the phone alike.
 
 ## Something needs the user on a Pylon that isn't shown
 
+The menu says “needs you” behind its name, and the row at the foot of the left panel has a dot (`src/devices-menu.js`, `elsewhere`).
 Only the number of what's in Needs you there (`src/needs-there.js`), never a word of it, for another Mac and a Pylon in the cloud alike.
 - No connection is kept for it, and no screen: a sealed note is passed at the two's place on the relay each time the number changes.
   A connection beside it isn't disturbed. The notes are all of one length, so the relay can't tell a number from none.

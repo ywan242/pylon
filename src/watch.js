@@ -56,7 +56,7 @@ function makeWatches(o) {
       if (!f) throw new Error(`Its function “${w.fn}” isn't there any more.`);
       const py = path.extname(f) === '.py';
       const bin = py ? python() : path.extname(f) === '.sh' ? '/bin/bash' : process.execPath;
-      if (!bin) throw new Error('python3 isn’t on this Mac: write the watch in JavaScript (.js) instead.');
+      if (!bin) throw new Error(`python3 isn’t on this ${process.platform === 'linux' ? 'server' : 'Mac'}: write the watch in JavaScript (.js) instead.`);
       const r = o.run(c, `${w.fn} (${c.name}'s watch)`);
       const env = Object.assign({ PATH: '/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin', HOME: require('os').homedir(), LANG: 'en_US.UTF-8',
         PYL_SINCE: String((w.last && w.last.okAt) || 0) }, r.env);

@@ -4,6 +4,7 @@
 // Pylon that's brought back knows this device by it. Then the same entry shows again.
 // One entry may be of several things: what was removed, and what was made from its backup. Only what Cloud lists decides, and a list
 // without it isn't taken at its word at once: unseen right away, thrown away a week later.
+const { shownName } = require('./cloud-words');
 const GRACE = 7 * 86400000, ASKED = 10 * 60000;
 
 class Entries {
@@ -38,7 +39,7 @@ class Entries {
     const { p } = this; let m = p.of(r.id);
     if (!m) p.all.push(m = { of: p.who(), id: r.id, name: r.name, at: Date.now(), other: true });
     p.connected(m, home);
-    p.o.devices.mark(home, r.id);
+    p.o.devices.mark(home, r.id, shownName(r.name));
   }
   // Brought back from another device: nothing here says that it's the one whose entry is unseen. That one answers again, and says it.
   async find(l) {

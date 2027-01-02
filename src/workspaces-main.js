@@ -274,7 +274,8 @@ function openBundle(w) {
     // The hooks behind the turn an agent is in, so what it changes doesn't set them off again.
     startedBy: (id) => (conns.task(id) || {}).hookBy || [],
     // Its last message still waits unread: what comes meanwhile goes with the next one.
-    busy: (t) => !hooksOn || isQuitting() || ((conns.task(hookAgent(t)) || {}).queue || []).some((m) => m.from && m.from.hook === t.id),
+    // And while its agent is on its way to another Pylon (src/moving-main.js).
+    busy: (t) => { const a = conns.task(hookAgent(t)) || {}; return !hooksOn || isQuitting() || !!a.away || (a.queue || []).some((m) => m.from && m.from.hook === t.id); },
   });
   B.hooks.on('stopped', (t, why) => hookStopped(t, why));
   // Who made a note or a design (src/made.js).

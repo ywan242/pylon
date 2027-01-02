@@ -22,7 +22,7 @@ const SV = require('./services');
 const OUT = require('./out-of-sight');
 const { findClaude, loginEnv, cleanEnv } = require('./claude');
 const { findCodex, codexAuth, liveModel: codexLiveModel } = require('./codex');
-const { SignIn } = require('./signin');
+const FAR = require('./signin-far'); // signing in to an AI, and the same on a server
 const { Settings } = require('./settings');
 const { Vault } = require('./vault');
 const { Cards } = require('./cards');
@@ -111,6 +111,7 @@ const COMMENTS_ = require('./comments-main'), { me, commentOn, commentPins, sync
 const CONNECTIONS_ = require('./connections-main'), { connCheck, applyConnInfo, removeConn, setUp, setUpAsks } = CONNECTIONS_;
 const DEVICES_ = require('./devices-main'), { asked, makeDevices } = DEVICES_;
 const EXPORT_ = require('./export-main'), { exportNote, shotNote } = EXPORT_;
+const FARSIGN_ = require('./farsign-main'), { farAi } = FARSIGN_;
 const GUESTS_ = require('./guests-main'), { makeGuests, makeVisits } = GUESTS_;
 const HOOKS_ = require('./hooks-main'), { watchOwner, tellWatch } = HOOKS_;
 const IMPROVE_ = require('./improve-main'), { improveAfterStart, remoteCmd, pylonCmd } = IMPROVE_;
@@ -122,6 +123,7 @@ const ACCOUNT = require('./account-main');
 const MAIL_ = require('./mail-main'), { mailNow, emailNamedNow, setEmailNamed, emailNames, makeMail, emailCard, mailCode, signedUp, deviceCard } = MAIL_;
 const MEDIA_ = require('./media-main'), { crewOn, crewCmd, imageCmd, soundCmd, toolsCmd } = MEDIA_;
 const MESSAGES_ = require('./messages-main'), { handingsNow, takeInbox, agentTools, inboxGot, forTurn, askShow, messageTask, heldEnds, replyTask } = MESSAGES_;
+const MOVING_ = require('./moving-main'), { movingStarts, movingCmd } = MOVING_;
 const NOTIFY_ = require('./notify-main'), { macIdle, watchTasks } = NOTIFY_;
 const OLDCHANGES_ = require('./oldchanges-main'), { askFocus, sendAsks, syncOld } = OLDCHANGES_;
 const OPERATE_ = require('./operate-main'), { uiCmd } = OPERATE_;
@@ -167,6 +169,7 @@ const PARTS = [
   CONNECTIONS_,
   DEVICES_,
   EXPORT_,
+  FARSIGN_,
   GUESTS_,
   HOOKS_,
   IMPROVE_,
@@ -176,6 +179,7 @@ const PARTS = [
   MAIL_,
   MEDIA_,
   MESSAGES_,
+  MOVING_,
   NOTIFY_,
   OLDCHANGES_,
   OPERATE_,
@@ -455,7 +459,7 @@ async function start() {
     // A workspace's apps, for pyl check-edits; and an app's own check of its data.
     appsStores: (ctx) => { const B = bundle(wsFor(ctx)); return [{ store: B.apps, sp: B.id }]; },
     appsCheckData: (sp, cmd, files) => (apps ? apps.checkData(sp, cmd, files) : []),
-    appsCmd: (...a) => apps.appsCmd(...a), designCmd: (...a) => designCmd(...a), screenCmd: (...a) => screenCmd(...a), uiCmd: (...a) => uiCmd(...a), remoteCmd: (...a) => remoteCmd(...a), toolsCmd: (...a) => toolsCmd(...a), imageCmd: (...a) => imageCmd(...a), soundCmd: (...a) => soundCmd(...a), cloud: ACCOUNT, crewCmd: (...a) => crewCmd(...a), pylonCmd: (...a) => pylonCmd(...a), isUserApp: (v, c) => !!apps && apps.isUserApp(v, c), userAppCmd: (...a) => apps.userAppCmd(...a), userApps: (ctx) => (apps ? apps.userApps(ctx) : []),
+    appsCmd: (...a) => apps.appsCmd(...a), designCmd: (...a) => designCmd(...a), screenCmd: (...a) => screenCmd(...a), uiCmd: (...a) => uiCmd(...a), remoteCmd: (...a) => remoteCmd(...a), movingCmd: (...a) => movingCmd(...a), toolsCmd: (...a) => toolsCmd(...a), imageCmd: (...a) => imageCmd(...a), soundCmd: (...a) => soundCmd(...a), cloud: ACCOUNT, crewCmd: (...a) => crewCmd(...a), pylonCmd: (...a) => pylonCmd(...a), isUserApp: (v, c) => !!apps && apps.isUserApp(v, c), userAppCmd: (...a) => apps.userAppCmd(...a), userApps: (ctx) => (apps ? apps.userApps(ctx) : []),
     filesRoot, wsOf: wsFor, wsDir: (id) => workspaces.dir(workspaces.of(id).id), wsName: (id) => workspaces.of(id).name, wsCount: () => workspaces.list().length,
     tools: {
       call: (name, args, ctx) => {
@@ -511,7 +515,7 @@ async function start() {
     readSecret: (tab, ref) => tools.readSecret(tab, ref),
   });
   give({ pylon });
-  ACCOUNT.setUp({ settings, safe: sealer(), reach: (f, writing, ctx) => pylon.reach(f, writing, ctx), tell: () => { sendPages('account', null); MAIL_.told(); }, log: (how) => trace('account', how), toast, wake: HOOKS_.wake, hears: HOOKS_.hears, devices, card: { signWaits: ASKS_.signWaits, prompt, answer, approvalWait: ASKS_.approvalWait, lateSaid, calledOff, sendPages, idle: macIdle, mac: () => (SCR.now().seat ? require('./link').deviceName() : '') } });
+  ACCOUNT.setUp({ move: MOVING_.movePage, mine: AI_.signedHere, copy: (t) => require('electron').clipboard.writeText(t), side: () => { pushState(); devices.placed(); }, settings, safe: sealer(), reach: (f, writing, ctx) => pylon.reach(f, writing, ctx), tell: () => { sendPages('account', null); MAIL_.told(); }, log: (how) => trace('account', how), toast, wake: HOOKS_.wake, hears: HOOKS_.hears, devices, card: { signWaits: ASKS_.signWaits, prompt, answer, approvalWait: ASKS_.approvalWait, lateSaid, calledOff, sendPages, idle: macIdle, mac: () => (SCR.now().seat ? require('./link').deviceName() : '') } });
   try { crewOn().fresh(); } catch (e) { console.error('Crews:', e.message); }
   voice = VOICE.setUp({ findCodex, log: (...x) => console.error(...x), trace: (...x) => trace('voice', ...x), onEvent: voiceEvent, acts: voiceActs(),
     run: (argv) => pylon.command(argv, { who: 'Pylon voice', onWait() {}, onResume() {} }) });
@@ -592,7 +596,7 @@ async function start() {
   for (const w of workspaces.list()) bundle(w.id);
   useWs(wsNow());
   if (welcomeDue()) setWelcoming(true);
-  else try { ensureAssistant(); } catch (e) { console.error('Assistant:', e); }
+  if (FAR.on || !welcomeDue()) try { ensureAssistant(); } catch (e) { console.error('Assistant:', e); }
   // A website signing out can set off hooks in any workspace that has it.
   conns.on('state', (c, was) => { if (c.kind === 'web' && was === 'ok' && c.state === 'needs') for (const B of WS.values()) B.hooks.event(c.id, 'signed_out', { name: c.name, note: c.stateNote || '' }); });
   // Connections' watches (src/watch.js): what's new on them, as events for agents' hooks.
@@ -645,9 +649,7 @@ async function start() {
   // Outside the data folder (the sandbox can't read that) and short enough for a socket path.
   const sock = path.join(os.homedir(), 'Library', 'Caches', 'Pylon', 'pyl-' + crypto.createHash('sha256').update(app.getPath('userData')).digest('hex').slice(0, 10) + '.sock');
   projJobs = makeJobs();
-  give({ projJobs });
-  takeUp();
-  startHooks();
+  give({ projJobs }); movingStarts(); takeUp(); startHooks();
   mcp = await startMcp({ port: conf.port, sock, tokens: { [conf.token]: 'terminal' }, taskOf: (k) => taskKeys.get(k) || '', tools, onCall: onToolCall,
     // Each command runs in its own scope, so the cards it opens can be withdrawn if its caller
     // goes away: a card nobody is waiting on any more only gets in the way.
@@ -683,15 +685,14 @@ async function start() {
   conf.livePort = mcp.port; conf.sock = mcp.sock;
   writeJson('connect.json', conf);
   writeJson('tools.json', { version: VERSION, instructions: INSTRUCTIONS, tools: tools.list });
-  const openScript = path.join(app.getAppPath(), 'bin', 'pylon-open');
-  signIns.claude = new SignIn({ id: 'claude', name: 'Claude Code', args: ['auth', 'login'], find: findClaude, openScript });
-  signIns.codex = new SignIn({ id: 'codex', name: 'Codex', args: ['login'], find: findCodex, openScript });
-  signIns.antigravity = new SignIn({ id: 'antigravity', name: 'Antigravity', args: ['login'], find: findAgy, openScript });
+  const signIn = (id, name, args, find) => { signIns[id] = FAR.make({ id, name, args, find, openScript: path.join(app.getAppPath(), 'bin', 'pylon-open'), dir: app.getPath('userData') }); };
+  signIn('claude', 'Claude Code', ['auth', 'login'], findClaude); signIn('codex', 'Codex', ['login'], findCodex); signIn('antigravity', 'Antigravity', ['login'], findAgy);
   for (const [id, s] of Object.entries(signIns)) {
     s.on('open', (url) => onSignInOpen(id, url));
-    s.on('note', (n) => sendPages('login', { id, state: 'waiting', url: s.url, note: n }));
+    s.on('note', (n) => sendPages('login', Object.assign({ id, state: 'waiting', url: s.url }, s.now(), { note: n })));
     s.on('done', (r) => onSignInDone(id, r));
   }
+  farAi.watch();
 
   ipcMain.handle('app', (e, op, arg) => asked('app', e, op, arg));
   ipcMain.handle('ui', (e, cmd, arg) => asked('ui', e, cmd, arg));

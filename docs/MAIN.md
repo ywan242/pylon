@@ -35,6 +35,7 @@ made for one piece of work.)
 | notify-main.js | notifications, the Dock's number, the phone's pings |
 | saveforms-main.js | "Save this password?" after a sign-in |
 | ai-main.js | the AIs: signed in, models, trouble and going on after it |
+| farsign-main.js | on a server: the phone's card to sign in to an AI (docs/SERVER-SIGNIN.md) |
 | aiusage-main.js | how much of each AI's plan is used, and when it resets (ai-usage.js asks them) |
 | mail-main.js | mail for sign-ins: codes, links, a new account |
 | signin-main.js | the card to sign in to a website |
@@ -46,6 +47,7 @@ made for one piece of work.)
 | projectjobs-main.js | a project's jobs, kept from the messages between its agents |
 | agents-main.js | agents made, moved, renamed, archived |
 | guests-main.js | guests, and agents of others |
+| moving-main.js | agents and projects that go to another Pylon, and back (docs/MOVING.md) |
 | devices-main.js | other Macs and phones, and what they may ask |
 | run-main.js | a turn: its program, started, followed, ended |
 | hooks-main.js | hooks and watches, as messages |

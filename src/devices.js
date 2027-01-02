@@ -1,7 +1,7 @@
 'use strict';
 // This Pylon's devices: the Macs that may use it (home.js), the phones (phone.js), and the other Macs' Pylons it opens
 // (there.js). Kept in devices.json, sealed as the vault is: it holds each connection's key.
-const { Menu, Notification, powerMonitor, powerSaveBlocker, nativeTheme } = require('electron');
+const { Menu, Notification, net, powerMonitor, powerSaveBlocker, nativeTheme } = require('electron');
 const { notify } = require('./notify');
 const { EventEmitter } = require('events');
 const crypto = require('crypto');
@@ -12,6 +12,7 @@ const { Home } = require('./home');
 const { There } = require('./there');
 const { Waits } = require('./waits');
 const { Asks } = require('./needs-there');
+const { menuRows } = require('./devices-menu');
 const { Phones } = require('./phone');
 const { newKeys } = require('./push');
 const qrcode = require('./qrcode'); // qrcode-generator by Kazuhiko Arase (MIT)
@@ -61,7 +62,11 @@ class Devices extends EventEmitter {
   }
   // How many things wait for the user on that Pylon. 0 also when it can't be told: it's off, or too old to say.
   needs(id) { return this.needed.get(id) || 0; }
-  needIs(id, n) { if (this.needs(id) === n) return; if (n) this.needed.set(id, n); else this.needed.delete(id); this.o.changed(); this.emit('needs', id, n); }
+  needIs(id, n) { if (this.needs(id) === n) return; if (n) this.needed.set(id, n); else this.needed.delete(id); this.o.changed(); this.placed(); this.emit('needs', id, n); }
+  // Something on a Pylon of theirs that isn't the one shown waits for the user. placed: the shown one's panel is told.
+  elsewhere(id) { return this.data.homes.some((h) => h.id !== id && this.needs(h.id) > 0) || this.clouds().list.some((x) => x.needs && (!x.home || x.home !== id)); }
+  clouds() { return this.o.cloud ? this.o.cloud() : { offer: false, list: [] }; } // (account-main.js, cloudSide)
+  placed() { if (this.there) this.there.place(); }
   // One asks for each Pylon that isn't shown: the one that is says it itself.
   watch() {
     if (!this.watches) return;
@@ -279,7 +284,8 @@ class Devices extends EventEmitter {
     this.waitsOf(h); this.save(); this.watch(); this.o.changed();
   }
   // It was connected as any Mac, and is this thing at Pylon's cloud.
-  mark(id, cloud) { const h = this.homeOf(id) || this.data.away.find((x) => x.id === id); if (h && h.cloud !== cloud) { h.cloud = cloud; this.save(); this.o.changed(); } }
+  // name: what it's ordered under. (A machine calls itself after its address.)
+  mark(id, cloud, name) { const h = this.homeOf(id) || this.data.away.find((x) => x.id === id); if (h && (h.cloud !== cloud || (name && h.name !== name))) { h.cloud = cloud; if (name) h.name = name; this.save(); this.o.changed(); } }
   forget(id) {
     const h = this.homeOf(id);
     if (!h) {
@@ -302,7 +308,7 @@ class Devices extends EventEmitter {
     await this.o.leave();
     const bounds = (this.there ? this.there.win : win).getBounds();
     if (this.there) await this.close();
-    const T = this.there = new There(Object.assign({ home: h, bounds, said, waits: this.waitsOf(h) }, this.o.there));
+    const T = this.there = new There(Object.assign({ home: h, bounds, said, waits: this.waitsOf(h), elsewhere: () => this.elsewhere(h.id), paused: () => this.clouds().list.some((x) => x.home === h.id && x.state === 'paused') }, this.o.there));
     T.on('reached', (name) => { if (name && !h.cloud) h.name = name; this.save(); this.emit('reached', h); });
     T.on('bye', () => { if (this.there === T) this.byeOf(h); });
     T.on('unreached', () => { if (this.there === T) { this.showHere(true); this.o.say(`${h.name} can’t be reached.`); } });
@@ -367,9 +373,11 @@ class Devices extends EventEmitter {
   async close() { const T = this.there; this.there = null; if (!T) return; T.win.hide(); await T.end(); if (T.waits.link === T.link) T.waits.use(null); nativeTheme.themeSource = this.o.settings.get('theme'); this.watch(); }
   // The row at the bottom of the side panel: which Pylon is shown.
   menu(at, openSettings) {
-    const shown = this.there ? this.there.home.id : '';
-    const items = this.data.homes.map((h) => ({ label: h.name, type: 'radio', checked: h.id === shown, click: () => this.show(h.id) }));
-    Menu.buildFromTemplate([...items, { label: 'This Mac', type: 'radio', checked: !shown, click: () => this.showHere() }, { type: 'separator' }, { label: 'Devices…', click: openSettings }])
+    const rows = menuRows({ shown: this.there ? this.there.home.id : '', homes: this.data.homes, cloud: this.clouds(), up: (h) => this.waitsOf(h).up(), needs: (h) => this.needs(h.id), online: net.isOnline() });
+    // (The page of one in the cloud is this Mac's own, whatever is shown.)
+    const page = async (id) => { await this.showHere(); this.o.page(`browser://cloud/${id ? `?id=${encodeURIComponent(id)}` : ''}`); };
+    const item = (r) => (r.line ? { type: 'separator' } : { label: r.label, ...(r.on !== undefined && { type: 'radio', checked: r.on }), click: () => (r.page !== undefined ? page(r.page) : r.home ? this.show(r.home) : this.showHere()) });
+    Menu.buildFromTemplate([...rows.map(item), { label: 'Devices…', click: openSettings }])
       .popup({ window: this.there ? this.there.win : this.o.win(), x: Math.round(at.x), y: Math.round(at.y), here: true });
     return true;
   }

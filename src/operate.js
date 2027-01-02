@@ -21,14 +21,15 @@ const FREE = list(`
   task-pane-close task-doing task-show ask-writing needs-list needs-past needs-past-open agents-ready settings-get status cli-info memos open-conn open-list open-task vault-list privacy-info
   usage-get google-state account-state account-pylons account-more setup-list about welcome-icon copy
   note-layout vbar-size overlay side-keys navigate back forward reload tab-select tab-close row-task-files devices-menu voice-times talk-ready site-suggest
-  ws-memory agent-memory test-log`);
+  cloud-pylon-state cloud-pylon-open cloud-pylon-order cloud-pylon-back cloud-pylon-settings
+  ws-memory agent-memory test-log move-able moves move-there move-left`);
 const YES = 'That’s the user’s answer to give: Pylon asked them, not you.';
 const WORDS = 'What’s sent there counts as the user’s own words. Write to an agent with pyl agents message, or say it in your answer.';
 const SECRET = 'Passwords, keys and cards stay between the user and Pylon’s vault.';
 const DOOR = 'Who gets into this Pylon is the user’s to say: pyl devices connect puts the code and the question on a card.';
 const TERM = 'A terminal of Pylon’s runs outside your own limits. Run commands in your shell; for a server, pyl ssh.';
 const NEVER = new Map([
-  [YES, 'dash-keep prompt-answer task-answer task-signin task-pay task-key login-code login-tab google-begin google-cancel account-remove account-google account-ask account-again account-code account-new account-cancel account-out account-ways account-pylons-do'],
+  [YES, 'dash-keep prompt-answer task-answer task-signin task-pay task-key login-code login-tab google-begin google-cancel account-remove account-google account-ask account-again account-code account-new account-cancel account-out account-ways account-pylons-do cloud-pylon-do'],
   [WORDS, 'task-reply task-send-now crew-talk files-ask files-task dash-ask look-ask look-task-open design-task cal-task ws-start design-change-reply design-change-stop comment-undo app-comment conn-setup conn-setup-more project-fix talk-begin voice-start voice-soon voice-stop voice-take voice-level'],
   [SECRET, 'vault-reveal vault-copy vault-add vault-update cards-add cards-update cards-rules conn-secret conn-renew conn-key conn-ssh-password token-new'],
   [DOOR, 'device-offer device-phone device-answer device-offer-end device-link device-link-copy device-link-cancel device-link-join device-join device-join-end'],

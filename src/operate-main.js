@@ -4,6 +4,7 @@ const OP = require('./operate');
 const crypto = require('crypto');
 const { stepWords } = require('./pylon');
 const SHUT = require('./shut');
+const FAR = require('./signin-far');
 const path = require('path');
 const fs = require('fs');
 // Handed in (main.js, give):
@@ -70,17 +71,17 @@ function uiHere(P, cmd, a) {
 // What a page in an agent's window asks of Pylon: on, refused, or put to the user first.
 async function uiAsked(P, ch, e, cmd, arg) {
   if (ch === 'app') { P.no = 'An app’s own page is used with pyl apps play.'; return null; }
-  const m = /^account-/.test(cmd) && ((P.ctx || {}).guest || (conns.task(P.task) || {}).turnOf) ? { no: 'The user’s Pylon account isn’t for a guest’s job.' } : OP.may(cmd, arg, (c, a) => uiHere(P, c, a));
+  const m = /^(account|cloud-pylon)-/.test(cmd) && ((P.ctx || {}).guest || (conns.task(P.task) || {}).turnOf) ? { no: 'The user’s Pylon account isn’t for a guest’s job.' } : OP.may(cmd, arg, (c, a) => uiHere(P, c, a));
   P.from = cmd;
   if (m.skip) return true;
-  if (m.ok) return askedHere(ch, e, cmd, arg, true);
+  if (m.ok) return FAR.veil(await askedHere(ch, e, cmd, arg, true));
   // (What a page asks by itself, with nothing pressed, is only refused: no card for the user.)
   const press = P.press && Date.now() - P.press.at < 4000 ? P.press : null;
   trace('ui ' + P.task, m.no ? 'refused' : 'asks', cmd);
   if (m.no) { if (press) P.no = m.no; throw new Error('Not for an agent.'); }
   if (!press) throw new Error('Not for an agent.');
   if (!await uiYes(P, press, cmd, arg) || uiPlaces.get(P.task) !== P) throw new Error('Not without the user’s yes.');
-  return askedHere(ch, e, cmd, arg, true);
+  return FAR.veil(await askedHere(ch, e, cmd, arg, true));
 }
 // What a page asks for, for the card: whose it is, and the words in it that the page's fields didn't show.
 function uiSays(arg, said) {

@@ -54,7 +54,8 @@ section h2, .ui-section-head h2 { margin: 0; font-size: var(--t-sm); line-height
 .un { width: 5em; text-align: right; font-variant-numeric: tabular-nums; } .un.lo { color: var(--bad); } .ub.lo > i { background: var(--bad); }
 .row .d.waits { display: flex; align-items: center; gap: 6px; }
 .row .d.bad { color: var(--bad); }
-.coderow { display: flex; align-items: center; gap: var(--s-2); padding: 0 14px var(--s-3) 44px; } .coderow .ui-field { flex: 1; height: 28px; } .coderow + .row { border-top: 1px solid var(--line); }
+.coderow { display: flex; align-items: center; gap: var(--s-2); padding: 0 14px var(--s-3) 44px; } .coderow .ui-field { flex: 1; height: 28px; } .coderow + .row, .codenote + .row { border-top: 1px solid var(--line); }
+.coderow code { flex: 1; min-width: 0; font-size: var(--t-lg); letter-spacing: .04em; user-select: all; } .codenote { margin: 0; padding: 0 14px var(--s-3) 44px; font-size: var(--t-sm); color: var(--text-dim); }
 #models { display: flex; flex-direction: column; gap: var(--s-2); margin-top: var(--s-2); }
 /* A model, an effort: what's chosen; the list it opens is .pickpop. */
 .pick { display: inline-flex; align-items: center; gap: 7px; height: 28px; max-width: 260px; padding: 0 8px 0 10px; border: 0; border-radius: var(--r-md); background: var(--bg); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--text); font: var(--t-base)/20px var(--font); white-space: nowrap; overflow: hidden; }

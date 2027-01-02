@@ -23,6 +23,7 @@ const NP = require('./note-page');
 //   aiusage-main: usageAsk usageNow
 //   asks-main: cardsOver needsIn askShown waitShown signWaits asks pastList needsPastNow answeredHere answer
 //   attach-main: inAtt staged ATT_DIR IMG_EXT attachThumb attachMove attachPut
+//   farsign-main: farAi
 //   ground: wsOfTask taskName sendPages file trace
 //   guests-main: stepsNow
 //   instructions-main: firstOf
@@ -52,7 +53,7 @@ let conns, workspaces, wsOfTask, look, cardsOver, firstOf, thingsNow, taskName, 
   attachThumb, videoMain, apps, linkedDesign, file, shelf, bundle, projects, theirsLink, theirsCopy, pastList, needsPastNow,
   taskList, stepsNow, runInTaskTerm, runStop, runAnswer, offMay, screenPhone, replyTask, attachMove, answerTask, answeredHere,
   answer, stopTask, sendNow, takeWaiting, attachPut, phoneVoice, voiceScreen, trace, ofPylon, projectView, projectJobs, projectJob, projectFile, projectAdd, improve,
-  projectBack, agentMake, talkPhone, talkSeen, aiView, aiKey, usageAsk, usageNow, AI_NAME, aiPaused, projectList, pinRows, setupAsks;
+  projectBack, agentMake, talkPhone, talkSeen, aiView, aiKey, usageAsk, usageNow, AI_NAME, aiPaused, projectList, pinRows, setupAsks, farAi;
 function take(o) {
   ({ conns = conns, workspaces = workspaces, wsOfTask = wsOfTask, look = look, cardsOver = cardsOver, firstOf = firstOf,
     thingsNow = thingsNow, taskName = taskName, thereView = thereView, needsIn = needsIn, atRest = atRest,
@@ -71,7 +72,7 @@ function take(o) {
     agentMake = agentMake, talkPhone = talkPhone, talkSeen = talkSeen, aiView = aiView, aiKey = aiKey, usageAsk = usageAsk,
     usageNow = usageNow, AI_NAME = AI_NAME, aiPaused = aiPaused,
     projectList = projectList, pinRows = pinRows,
-    setupAsks = setupAsks } = o);
+    setupAsks = setupAsks, farAi = farAi } = o);
 }
 
 /* What a phone may see and do (phone.js): conversations the left panel lists, and their cards. */
@@ -232,10 +233,13 @@ async function phoneSound(id, a) {
 // How much of each AI's plan is used, as Settings shows it, and no more of what's known. ask: its sheet opened, so they're asked
 // again (it answers at once with what's known; the rest comes by itself).
 const limitsPhone = (ask) => Object.entries(ask ? usageAsk() : usageNow()).map(([ai, x]) => ({ ai, name: AI_NAME[ai], rows: limitsOf(x) })).filter((x) => x.rows.length);
+// (far: the AI it waits to be signed in to, on a server; its card only for the one on show.)
+const withFar = (t, far = t && farAi.of(t), card) => (far ? Object.assign(t, { far: card ? farAi.card(far) : { ai: far, name: AI_NAME[far] } }) : t);
 const forPhones = () => ({
+  ai: { needs: () => farAi.needs(phoneMay), opened: farAi.opened, code: farAi.code },
   name: () => devices.name(), spaces: () => workspaces.list().map((w) => ({ id: w.id, name: w.name })),
   past: (a) => pastList(a.before, a.n), pastNew: () => (needsPastNow() ? needsPastNow().newest() : ''),
-  rows: () => taskList().map((r) => Object.assign(r, { name: r.title, task: phoneTask(r.id) }, (r.status !== 'needs' || r.setup) && runAsk(r.id) ? { status: 'needs', waiting: 'command', setup: '' } : {})).filter((r) => r.task), task: phoneTask, steps: stepsNow,
+  rows: () => taskList().map((r) => Object.assign(r, { name: r.title, task: withFar(phoneTask(r.id)) }, (r.status !== 'needs' || r.setup) && runAsk(r.id) ? { status: 'needs', waiting: 'command', setup: '' } : {})).filter((r) => r.task), task: (id, card) => withFar(phoneTask(id), undefined, card), steps: stepsNow,
   run: { start: (id, cmd, said) => runInTaskTerm(phoneMay(id), cmd, said, true), stop: runStop, answer: runAnswer, out: runOut },
   off: offMay, say: (id, text, files, mid) => { const t = phoneMay(id) || offMay(id); if (t) screenPhone(t); return replyTask(t, text, attachMove(t, files), mid ? { mid } : undefined); },
   answer: (id, a, phone) => answerTask(Object.assign({ id }, a), phone), asked: (id, q) => { const x = asks.one(id, q); return !!x && x.type === 'question'; },

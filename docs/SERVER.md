@@ -16,6 +16,11 @@ gives it out on Linux, so its callers don't know the difference.
 - The agent has its own list of processes: `/proc/<n>/root` of one outside leads round every mount.
 - Sockets are ways out (`OUT`): the screen, systemd, D-Bus, Docker. All closed, for Claude Code's commands too
   (`forClaude`): on Linux it lets commands open every socket or none, and pyl needs Pylon's.
+- What the AIs are signed in with is a file here (`SIGNED`; SERVER-SIGNIN.md). The other AI's folder is closed whole. Its own
+  is open to the program, which needs it, and closed to what its agent does: Claude Code's commands by its own sandbox
+  (`forClaude`) and its file tools by name (`denyClaude`), Codex's both by a box of Codex's inside this one (`forCodex`;
+  what Pylon itself asks Codex, a title or a summary, gets one too),
+  which writes only where Pylon's user can: the home folder, temp, disks.
 - A helper's own folders are known by their number (`number`, `LOOK`): a mount follows a link put in a folder's place.
 - A path that isn't there can't be closed. `~/.ssh` is made first; others are left out until the next turn.
 - Not made there yet: pictures and sounds (`src/maker.js`). It refuses, and says so.
@@ -24,3 +29,26 @@ gives it out on Linux, so its callers don't know the difference.
 
 Electron draws nothing without one (`--ozone-platform=headless` starts, and every picture is 1 × 1). So Xvfb runs beside
 it, with `-nolisten tcp -nolisten local`; its socket in `/tmp/.X11-unix` is closed to agents.
+A window that isn't shown never draws there, and `Page.captureScreenshot` of it never answers (`capturePage` does). So one
+that's pictured that way is shown without the keyboard (`showInactive`, `src/design-export.js`): nobody sees that screen.
+
+## Terminals: `src/terminal.js`
+
+`script` and `stty` take other words there; the rest is one code. The shell is bash 5, which says when a command starts
+(`PS0`), as zsh does and a Mac's own bash doesn't. A terminal doesn't get the names of Pylon's screen and key.
+
+The service stops Pylon alone (`KillMode=process`), and `script` there doesn't hear SIGHUP. So it's ended with SIGKILL
+(`hang`), which closes its terminal: the shell in it gets the SIGHUP. `setpriv --pdeathsig` does the same when Pylon is
+killed.
+
+## Files made into others: `src/convert.js`, `src/convert-linux.js`
+
+What sips, PDFKit and textutil do on a Mac: ImageMagick, poppler, catdoc and pandoc. Each runs in the sandbox, without a
+network and with the person's folder closed: it gets the file as its input and gives the other as its output, and is told
+what kind it is by its first bytes. It needs of Ubuntu: `imagemagick libheif-plugin-libde265 poppler-utils catdoc pandoc`
+(the second reads an iPhone's HEIC). Not there: making a HEIC, and reading a Mac's web archive.
+
+## Tools: `src/setup-linux.js`
+
+git, python3, gh, rg and jq come with the server (`server/packages`): only root puts them in, and nobody has Homebrew
+there. A missing one says so. ffmpeg is fetched when a task needs it, as a build of its own (Ubuntu's brings 96 packages).

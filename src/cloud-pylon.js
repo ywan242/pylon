@@ -9,6 +9,7 @@ const { Refused } = require('./account');
 const SEAL = require('./cloud-seal');
 const { Waited } = require('./cloud-pylon-cmd');
 const { Entries } = require('./cloud-entry');
+const { shownName } = require('./cloud-words');
 
 const COMING = ['creating', 'starting'], GONE = ['gone', 'failed'];
 const RETRY = 30000, LOST = 10 * 60000; // LOST: a new link was asked for; until this is over the old one may still be shown
@@ -20,7 +21,7 @@ class Pylons {
   // o: { account, cloud, asks: cloud-asks.js's, kept, keys: cloud-keys.js's, tell(), toast(text), listen(): Cloud's events are wanted now,
   //   open(r): a page of Payment's in the browser, retry: ms (tests),
   //   devices: { read(text) → a link or null, join(link, id, name) → the connection, throws with code, has(home), by(id): made for that thing, show(home),
-  //     aside(home): out of the list, hidden(home), back(home), drop(home): for good, mark(home, id): it's that thing } }
+  //     aside(home): out of the list, hidden(home), back(home), drop(home): for good, mark(home, id, name): it's that thing } }
   constructor(o) {
     this.o = o; this.seen = new Map(); this.said = new Map(); this.going = new Map(); this.joins = new Set(); this.waited = new Waited(); this.entries = new Entries(this);
     this.down = ''; this.at = 0; this.timer = null; this.looking = null; this.again = false; this.me = '';
@@ -34,29 +35,30 @@ class Pylons {
   also() { return this.mine().some((m) => !m.gone) || this.seen.size > 0; }
 
   /* ---------- Ordering ---------- */
-  // x: { offer, rate, name, tier, choices, from: a kept backup's number, was: what that one was at Cloud, agent }. → Cloud's answer
+  // x: { offer, rate, name, tier, choices, from: a kept backup's number, was: what that one was at Cloud, agent, move: the workspaces that go there
+  // once it's ready (cloud-page.js) }. → Cloud's answer
   order(x, ctx = {}) {
     const k = String(x.name);
     if (!this.going.has(k)) this.going.set(k, this.ordered(x, ctx).finally(() => this.going.delete(k)));
     return this.going.get(k);
   }
-  async ordered({ offer, rate, name, tier, choices, from, was, agent = 'You' }, ctx) {
+  async ordered({ offer, rate, name, tier, choices, from, was, agent = 'You', move }, ctx) {
     const of = this.who();
     if (!of) throw new Refused('signed_out', 'Sign in to your Pylon account first.');
     this.o.kept.anew();
-    // Asked again after an answer that was lost: the same key, or it would be another order.
+    // Asked again after an answer that was lost: the same key, or it would be another order. lost: until the answer is here (cloud-page.js, found).
     let m = this.mine().find((y) => !y.id && y.name === name);
     if (!m) this.all.push(m = { of, name });
-    Object.assign(m, { at: Date.now(), from: from || '', was: was || '' }, m.pub ? null : this.half());
+    Object.assign(m, { at: Date.now(), from: from || '', was: was || '', lost: true }, move && { move }, m.pub ? null : this.half());
     this.save();
     let made;
     try {
       made = await this.o.asks.buy('new', { agent, offer, rate, name, choices: { ...choices, to: m.pub }, ...(tier && { tier }), ...(from && { from }) }, ctx);
     } catch (e) {
-      if (!m.id && !e.down && !['stopped', 'try_later', 'signed_out', 'busy', 'no_payer', 'not_in', 'not_yet'].includes(e.word)) this.drop(m); // (as cloud.js: a refusal did nothing)
+      if (!m.id && !e.down && !['stopped', 'try_later', 'signed_out', 'busy', 'no_payer', 'not_in', 'not_yet', 'wrong_answer'].includes(e.word)) this.drop(m); // (as cloud.js: a refusal did nothing)
       throw e;
     }
-    m.id = made.id; this.save();
+    m.id = made.id; delete m.lost; this.save();
     this.o.listen(); this.look();
     return made;
   }
@@ -171,7 +173,7 @@ class Pylons {
       try { got = JSON.parse(SEAL.open(link.sealed, m.priv)) || {}; L = this.o.devices.read(String(got.link || '')); } catch (e) { /* changed on its way */ }
       if (!L) { if (Date.now() - (m.relinked || 0) >= LOST) m.fault = 'bad_link'; await this.relink(m); return; } // (after a new link was asked for, the old one may show a while)
       m.fault = '';
-      try { this.connected(m, await this.o.devices.join(L, m.id, m.name)); this.o.toast(`${m.name} is ready.`); } catch (e) {
+      try { this.connected(m, await this.o.devices.join(L, m.id, shownName(m.name))); this.o.toast(`${shownName(m.name)} is ready.`); } catch (e) {
         if (!e.code) throw e;
         m.fault = e.code; if (e.code === 'used') m.used = mark; // (not answering yet, no internet here, or its day is over and a new one comes: again)
         this.save();
@@ -261,23 +263,26 @@ class Pylons {
     return { on: !!this.who(), down: this.down, at: this.at, list: [...this.seen.values()].map((r) => this.row(r)) };
   }
   // state: 'setting_up' (step: system, pylon, starting, connecting), 'needs_key', 'restoring', 'running', 'pausing', 'paused', 'starting', 'changing',
-  // 'backing_up', 'removing', 'copy' (removed, its backup kept until keptUntil). health: ok, care, down (why, help: Cloud's words).
+  // 'backing_up', 'removing', 'copy' (removed, its backup kept until keptUntil). health: ok, care, down (why, help: Cloud's words; healthSince).
   row(r) {
     const m = this.of(r.id) || {}, c = r.machine || {}, b = c.backup || {}, said = this.said.get(r.id), coming = COMING.includes(r.state);
     const gave = this.trying(r);
     const state = !coming ? r.state : r.needs_key ? (gave ? 'restoring' : 'needs_key') : r.setup === 'restoring' ? 'restoring' : r.state === 'starting' ? 'starting' : 'setting_up';
     let keys = 0; if (state === 'needs_key') keys = this.o.keys.fits([r.id, m.was]).length;
     const home = state === 'copy' ? '' : this.home({ ...m, id: r.id }), paper = this.o.keys.paperOf(r.id);
-    return { id: r.id, name: r.name, state, step: state !== 'setting_up' ? '' : r.link || !['system', 'pylon', 'starting'].includes(r.setup) ? 'connecting' : r.setup,
+    return { id: r.id, name: r.name, title: shownName(r.name), state, step: state !== 'setting_up' ? '' : r.link || !['system', 'pylon', 'starting'].includes(r.setup) ? 'connecting' : r.setup,
       tier: r.tier, month: r.month_micros, pausedFor: r.paused_for || [], confirm: r.confirm || null, keptUntil: r.copy_until || '',
-      health: r.health || '', why: r.health_why || '', help: r.health_help || '',
-      version: c.version || '', update: (c.update || {}).ready || '', updateFailed: (c.update || {}).error || '', disk: c.disk, memory: c.memory,
+      health: r.health || '', why: r.health_why || '', help: r.health_help || '', healthSince: r.health_since || '',
+      includes: r.includes || null, nextBill: r.next_bill || '', feeUntil: r.fee_until || '',
+      version: c.version || '', update: (c.update || {}).ready || '', updateFailed: (c.update || {}).error || '', disk: c.disk, memory: c.memory, processor: c.processor,
       // onlyYou: a device of the user's has a key, so "only you can open them" is true. Before that they can't be relied on.
       backup: { last: b.last || '', bytes: b.bytes || 0, failed: b.error || '', onlyYou: b.only_you_can_open === true },
       // needs: how many things wait for the user there. paperAt: when they wrote its paper key down, 0: not yet.
       home, needs: home ? this.o.devices.needs(home) : 0, paperAt: (paper && paper.paperAt) || 0, fault: m.fault || '', orderedHere: !!m.id && !m.other, keys, // keys: how many of this device's may open it
       said: said || null };
   }
+  // Those that can be ordered, also by who isn't signed in yet.
+  async offers() { return ((await this.o.cloud.get('cloud', 'offers', {}, { open: true })).offers || []).filter((y) => y.kind === 'pylon'); }
   // What a screen asks for. → its answer, or { fault: { word, say, needs } }. No agent can call this (operate.js).
   async act(a) {
     const x = a || {}, name = String(x.name || ''), who = { agent: 'You', name };
@@ -294,9 +299,9 @@ class Pylons {
   async does(x, name, who) {
     const { cloud, asks, keys, devices } = this.o, r = [...this.seen.values()].find((y) => y.name === name);
     switch (x.do) {
-      case 'offers': return { offers: ((await cloud.get('cloud', 'offers', {}, { open: true })).offers || []).filter((y) => y.kind === 'pylon') };
+      case 'offers': return { offers: await this.offers() };
       case 'copies': return { copies: ((await cloud.get('cloud', 'backups')).backups || []).filter((b) => b.kind === 'pylon') };
-      case 'order': return this.order({ offer: x.offer, rate: x.rate, name, tier: x.tier, from: x.from, was: x.was });
+      case 'order': return this.order({ offer: x.offer, rate: x.rate, name, tier: x.tier, from: x.from, was: x.was, move: x.move });
       // What stands in an order's way, on Payment's page in the browser: then the order again.
       case 'card': await asks.open(await asks.cardPage()); return {};
       case 'limit': { const p = await asks.setLimit('', Number(x.to)); if (p.page) await asks.open(p); return { opened: !!p.page }; }

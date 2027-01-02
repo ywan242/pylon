@@ -119,7 +119,7 @@ function makeAsks(o) {
   // e: { id, name, say, until }; gone(): as above. still: no command waits for it, so it isn't opened by itself.
   const bank = (ctx, e, ready, gone, still) => onPage(ctx, { what: `bank ${e.id}`, title: `Confirm the payment for ${e.name}`, doing: `Confirm the payment for ${e.name}`, after: 'It runs by itself once it’s done.', detail: `${String(e.say || 'Your bank asks you to.').slice(0, 200)} Otherwise it’s removed after an hour, and costs nothing.`,
     label: 'Confirm', page: cardPage, said: `Confirmed the payment for ${e.name}`, done: 'You confirmed the payment', next: `${e.name} runs by itself now, so don’t order it again. pyl cloud show ${e.name} says how it is.`, lasts: Math.max(1000, Date.parse(e.until) - Date.now() || 3600000), ready, gone, still });
-  return { can, bank, sure, about, stands, bills, signedIn, open, cardPage, card, limits, setLimit, limit, buy, move };
+  return { can, bank, sure, about, stands, bills, allowed: isAt, signedIn, open, cardPage, card, limits, setLimit, limit, buy, move };
 }
 
 module.exports = { makeAsks };

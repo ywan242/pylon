@@ -9,6 +9,7 @@ const MENUBAR = require('./menubar');
 const THEIR_AI = require('./their-ai');
 const TROUBLE = require('./trouble');
 const ORDER = require('./order');
+const ACCOUNT = require('./account-main');
 // Handed in (main.js, give):
 //   ai-main: aiNeeds aiPaused
 //   asks-main: cardsWaiting needsList
@@ -72,6 +73,7 @@ function tabView(t) {
   else if (k === 'file') v.title = (param(t, 'name') || '').split('/').pop() || (param(t, 'f') || '').split('/').pop() || 'File';
   else if (k === 'theirs') v.title = t.title && !/^browser:/.test(t.title) ? t.title : 'Shared';
   else if (k === 'settings') v.title = 'Settings';
+  else if (k === 'cloud') v.title = t.wc.getTitle() || 'Pylon Cloud';
   else if (k === 'look') v.title = 'Design';
   else if (k === 'app') {
     // An app made for Pylon: its name, its letter, and what its page put in the bar (pylon.frame).
@@ -123,7 +125,7 @@ function pylState() {
       .concat(apps ? apps.sidebar().map((a) => Object.assign(a, { working: false, ask: false, created: 0, usedAt: 0 }, look({ id: a.id, name: a.name, icon: a.icon }))) : []),
     files: { page: filesShown(act) }, pins: { rows: pinRows(), on: pinShown(act) },
     tasks: taskList(activeTask), needs: needsList().length, projects: projectList(), connsWs: workspaces.get(connsFilter) && !workspaces.isHidden(connsFilter) ? connsFilter : '', looseCount: srcTabs('loose').length, setNeeds: settingsNeedsNow() + aiNeeds(), prefs: prefs(), ws: wsView(), pylOnPath: pylOnPathNow(),
-    devices: devices ? devices.view(usedThere()) : null,
+    devices: devices ? { ...devices.view(usedThere()), cloud: ACCOUNT.cloudSide() } : null, // (cloud: whether one is on offer, and theirs)
     talk: talkHere(),
     update: updater && updater.state().ready ? updater.state().ready : '',
     // A website and its APIs, grouped in the sidebar: site → its name.

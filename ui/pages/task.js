@@ -626,7 +626,7 @@ const CHEV = `<span class="schev">${iconSvg('chev')}</span>`;
 // (T.doing: { open, on: which are open, cmds: whose command shows, got: what came, by key }). Kept up while it's open.
 // Its Mac can't be reached: someone else's, or this Pylon's own (T.off: { name, since }, when it's another Mac's that's shown here).
 // → { who, from, name: the agent's, both, since }, as offline.js says it, or null.
-const offOf = (t) => (T.off ? { who: T.off.name, since: T.off.since } : t.there && !t.there.over && !t.there.on ? { who: `${t.there.from}’s Mac`, since: t.there.since } : null);
+const offOf = (t) => (T.off ? { who: T.off.name, since: T.off.since, cloud: T.off.cloud } : t.there && !t.there.over && !t.there.on ? { who: `${t.there.from}’s Mac`, since: t.there.since } : null);
 const offWords = (t) => Object.assign({ who: T.off ? T.off.name : t.there ? `${t.there.from}’s Mac` : 'it', from: t.there ? t.there.from : '', name: t.name || 'it', both: 'both Macs' });
 // This Pylon's own Mac went: the conversation stays as it was last. Nothing is at work in it, as far as anyone can say, and what's written waits (T.waits).
 function offTask(t) {
@@ -646,7 +646,7 @@ function waitAsks(t) {
 const asOff = (t) => (!t || !(T.off || T.waits.length || (t.queue || []).some((m) => m.mine)) ? t : T.off ? offTask(t) : Object.assign({}, t, waitAsks(t), { queue: waitRows(t) }));
 api.on('off', (d) => {
   const was = T.off;
-  T.off = d && d.name ? { name: d.name, since: d.since } : null;
+  T.off = d && d.name ? { name: d.name, since: d.since, cloud: !!d.cloud } : null;
   T.waits = (d && d.waits) || [];
   if (!T.task) return;
   if (was && !T.off) { loadTask(); return; } // (as it was, until what's new is here)
@@ -1176,7 +1176,7 @@ function drawTask() {
   // Each opens in the panel beside, as a tab there; lit while it's the one shown.
   const ownOn = (w) => !!(cur && cur.own === w), ttlOf = (label, title) => `${label}: ${title}`; // (narrow, only their icons show)
   const own = (w, act, icon, label, title, n) => `<button class="ui-button quiet sm${ownOn(w) ? ' on' : ''}" data-act="${act}" aria-pressed="${ownOn(w)}" title="${ttlOf(label, title)}" aria-label="${label}">${ICONS[icon]}<span class="lb">${label}</span>${n ? `<span class="n">${n}</span>` : ''}</button>`;
-  const G = t.guests || [], of = offOf(t) ? offSince(offOf(t).since) : t.there ? (t.there.over ? '' : `${t.there.from}’s`) : !G.length ? '' : G.length > 2 ? `With ${G.length} guests` : `With ${G.join(' and ')}`; // someone else's agent, or one that's shared
+  const G = t.guests || [], of = offOf(t) ? offSince(offOf(t).since, offOf(t).cloud && navigator.onLine ? 'Down' : 'Offline') : t.there ? (t.there.over ? '' : `${t.there.from}’s`) : !G.length ? '' : G.length > 2 ? `With ${G.length} guests` : `With ${G.join(' and ')}`; // someone else's agent, or one that's shared
   put($('tof'), esc(of)); $('tof').hidden = !of;
   if (t.there) put($('tlinks'), own('made', 'afiles', 'folder', 'Files', 'What it made'));
   else if (ag) put($('tlinks'), own('memory', 'amem', 'mem', 'Memory', `What ${esc(ttl)} keeps`) + own('hooks', 'ahooks', 'bolt', 'Hooks', 'This agent’s hooks', t.hookCount) + own('made', 'afiles', 'folder', 'Files', 'What it made') + own('access', 'aaccess', 'shield', 'Access', 'What it may use'));
