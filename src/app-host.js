@@ -31,7 +31,7 @@ const CLONE = `(function clone(v) {
   return o;
 })`;
 const inCtx = (v) => (v === undefined ? undefined : clone(v));
-const errInCtx = (e) => { const x = new CError(e.message); if (e.status !== undefined) x.status = e.status; if (e.body !== undefined) x.body = inCtx(e.body); return x; };
+const errInCtx = (e) => { const x = new CError(e.message); if (e.status !== undefined) x.status = e.status; if (e.body !== undefined) x.body = inCtx(e.body); if (e.code !== undefined) x.code = e.code; return x; };
 
 function load(code) {
   const logTo = (level) => (...a) => send({ t: 'log', level, text: a.map((x) => (typeof x === 'string' ? x : (() => { try { return JSON.stringify(x); } catch (e) { return String(x); } })())).join(' ').slice(0, 4000) });
@@ -80,6 +80,8 @@ function ctxFor(call0) {
       make: (prompt, o) => call('image', { op: 'make', prompt: String(prompt || ''), file: String((o && o.file) || ''), size: String((o && o.size) || ''), like: String((o && o.like) || '') }),
       edit: (file, change, o) => call('image', { op: 'edit', like: String(file || ''), prompt: String(change || ''), file: String((o && o.file) || '') }),
     },
+    // needs: ["seller"]: what the seller of Pylon's own services sees, from 'identity', 'payment' or 'cloud': looking only.
+    seller: { get: (service, path) => call('seller', { service: String(service || ''), path: String(path || '') }) },
     // Work only the app's page can do (it has a GPU): a job its page answers with pylon.jobs.on.
     page: {
       run: (name, args) => call('page', { name: String(name || ''), args: args === undefined ? {} : args }),
@@ -103,7 +105,7 @@ process.on('message', async (m) => {
     const w = waiting.get(m.id);
     if (!w) return;
     waiting.delete(m.id);
-    if (m.error) w.rej(Object.assign(new Error(m.error), m.status !== undefined ? { status: m.status, body: m.body } : {}));
+    if (m.error) w.rej(Object.assign(new Error(m.error), m.status !== undefined ? { status: m.status, body: m.body } : {}, m.code !== undefined ? { code: m.code } : {}));
     else w.res(m.value);
     return;
   }

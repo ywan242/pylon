@@ -24,6 +24,7 @@ shared (conversations, agents, approvals, connections, files).
   window, which Pylon is shown, Keep this Mac awake.
 - `src/waits.js`: what's written here to an agent of that Mac while it's off. See “Away and back” below.
 - `src/site-far.js`: a website of the home's, shown and used on a device, whose side is `ui/pages/site.*`. See below.
+- `src/needs-there.js`: how many things wait for the user on a Pylon that isn't shown (`homes[].needs`, event `needs`). See below.
 - `ui/pages/away.*`: the full-window states, only as it opens or is used from a third Mac (and the page in a website's place, when the home is older than that).
 
 Worth knowing when you change something:
@@ -95,7 +96,7 @@ a few seconds shows nothing. What was last seen stays to read.
 ### When a Mac is offline, on screen
 
 Nothing lies over the window: the last screen stays, readable, and nothing in it moves (the design “When a Mac is offline”). The words
-are `ui/pages/offline.js`'s, for the Mac and the phone alike.
+are `ui/pages/offline.js`'s, for the Mac and the phone alike. A Pylon in the cloud is “down”, never “offline”, unless this Mac has no internet itself.
 
 - `src/there.js` says it to its pages (`off`: the Mac's name, since when, what waits), 15 s after the connection went (`GAP_MS`); a shorter
   gap says nothing. That it opens and nobody answers (15 s) brings this Mac's own Pylon back, with a word.
@@ -103,6 +104,16 @@ are `ui/pages/offline.js`'s, for the Mac and the phone alike.
   whose answer waits isn't asked again (`waitAsks`). A yes and a command say when they can be given.
 - Another agent can be opened if its page is still kept here; that Mac follows once it's back. Its Pylon started again there: the old pages
   lie over the new ones till those have drawn (`stays`, `newer`).
+
+## Something needs the user on a Pylon that isn't shown
+
+The menu says “needs you” behind its name, and the row at the foot of the left panel has a dot (`src/devices-menu.js`, `elsewhere`).
+Only the number of what's in Needs you there (`src/needs-there.js`), never a word of it, for another Mac and a Pylon in the cloud alike.
+- No connection is kept for it, and no screen: a sealed note is passed at the two's place on the relay each time the number changes.
+  A connection beside it isn't disturbed. The notes are all of one length, so the relay can't tell a number from none.
+- It's asked for every five minutes, and at once when that Pylon opens again. No answer twice in a row (it's off, or too old for
+  this): 0, as it can't be told.
+- While a Pylon is shown here its window's own count (`badge`) is used, and nobody asks beside it.
 
 ## A website, used from a device
 

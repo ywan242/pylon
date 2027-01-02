@@ -52,7 +52,7 @@ class There extends EventEmitter {
     this.waits.use(this.link = new Link(Object.assign({ home: false }, o.home)));
     this.link.start();
     this.link.on('open', () => { if (this.state !== 'taken') this.take().catch((e) => console.error('There:', e.message)); });
-    this.link.on('lost', () => { if (this.state === 'on') this.say('lost'); });
+    this.link.on('lost', () => { if (this.state === 'on') this.say('lost'); this.emit('needs', 0); });
     this.link.on('event', (n, d) => this.got(n, d));
     this.usedAt = 0;
     this.on('waits', () => this.sayOff());
@@ -115,7 +115,7 @@ class There extends EventEmitter {
     this.emit('change');
   }
   // It's away since then (0: back). Its last screen stays as it is; each page says what has changed for it (the event 'off', ui/app.js and
-  // ui/pages/task.js): { name ('': it's there), since, task (the agent on screen, for the left panel), waits (what was written here to that one) }
+  // ui/pages/task.js): { name ('': it's there), since, cloud (it's the user's own there), task (the agent on screen, for the left panel), waits (what was written here to that one) }
   away(since) {
     const was = this.off;
     this.off = since;
@@ -127,10 +127,12 @@ class There extends EventEmitter {
   }
   offOf(x) {
     const id = x.kind === 'page' ? taskIn(x.url) : '';
-    return { name: this.off ? this.home.name : '', since: this.off, ...(x.kind === 'shell' ? { task: this.picked || this.onTask() } : {}),
+    return { name: this.off ? this.home.name : '', since: this.off, cloud: !!this.home.cloud, ...(x.kind === 'shell' ? { task: this.picked || this.onTask() } : {}),
       waits: !id || !this.waits ? [] : this.waits.list(id).map((m) => (this.off || m.why ? m : Object.assign(m, { out: 'going' }))) }; // (in a gap it's only on its way)
   }
   onTask() { const i = this.last && this.last.list.find((y) => y.k === 'page' && isTalk(this.views.get(y.v))); return i ? taskIn(this.views.get(i.v).url) : ''; }
+  // To its left panel: how it's called on this Mac when it's the user's own in the cloud, and whether another Pylon of theirs needs them.
+  place(only) { for (const x of only ? [only] : this.views.values()) if (x.kind === 'shell' && !x.loading && !x.view.webContents.isDestroyed()) x.view.webContents.send('place', { cloud: this.home.cloud ? this.home.name : '', needs: this.o.elsewhere(), paused: this.o.paused() }); }
   sayOff(only) {
     for (const x of only ? [only] : this.views.values()) if (x.kind !== 'web' && !x.loading && !x.view.webContents.isDestroyed()) x.view.webContents.send(x.kind === 'shell' ? 'off' : 'page:off', this.offOf(x));
   }
@@ -240,7 +242,7 @@ class There extends EventEmitter {
   // While the connection is down for a moment, what a page asks waits for it.
   async call(fn, d) { await this.ready(fn); return this.link.call(fn, d); }
   async ready(fn) {
-    for (const end = Date.now() + 60000; !this.ended && this.state !== 'taken' && Date.now() < end && !(this.link.isOpen && (this.state === 'on' || fn === 'take'));) { if (this.off) throw new Error(`${this.home.name} is offline.`); await new Promise((r) => setTimeout(r, 100)); }
+    for (const end = Date.now() + 60000; !this.ended && this.state !== 'taken' && Date.now() < end && !(this.link.isOpen && (this.state === 'on' || fn === 'take'));) { if (this.off) throw new Error(`${this.home.name} is ${this.home.cloud ? 'down' : 'offline'}.`); await new Promise((r) => setTimeout(r, 100)); }
   }
   of(wc) { for (const [v, x] of this.views) if (x.view.webContents === wc) return { v, x }; return null; }
   owns(wc) { return wc === this.over.webContents || [...this.views.values(), ...this.old].some((x) => x.view.webContents === wc); }
@@ -330,7 +332,7 @@ class There extends EventEmitter {
     else if (name === 'copy') { if (d.t) real.write.call(require('electron').clipboard, d.t); else real.clear.call(require('electron').clipboard); }
     else if (name === 'browse') { if (/^(https?|mailto):/i.test(d.u)) real.external.call(shell, d.u); }
     else if (name === 'theme') nativeTheme.themeSource = d.t;
-    else if (name === 'badge') { DOCK.count('there', d.n); }
+    else if (name === 'badge') { DOCK.count('there', d.n); this.emit('needs', d.n); }
   }
   // Another conversation, not drawn yet: the one on screen stays over it until it has (task-drawn), or for HOLD_MS.
   hold(s) {
@@ -414,7 +416,7 @@ class There extends EventEmitter {
     if (web) return x;
     if (this.draws && isTalk({ kind: it.k, url: it.u || '' })) keepTyped(x, wc);
     wc.on('did-start-navigation', (d) => { if (d.isMainFrame && !d.isSameDocument) { x.loading = true; x.drew = false; } });
-    wc.on('did-finish-load', () => { x.loading = false; for (const d of x.q.splice(0)) wc.send(d.ch, ...unpack(d.a)); if (this.off || (this.waits && x.kind === 'page')) this.sayOff(x); this.newer(); });
+    wc.on('did-finish-load', () => { x.loading = false; for (const d of x.q.splice(0)) wc.send(d.ch, ...unpack(d.a)); if (this.off || (this.waits && x.kind === 'page')) this.sayOff(x); this.place(x); this.newer(); });
     wc.on('will-navigate', (e) => { e.preventDefault(); if (it.k === 'page' && OUT.may(wc, e.url, e.initiator)) this.tell('nav', { v: it.v, url: e.url }); });
     wc.setWindowOpenHandler(({ url }) => { if (OUT.may(wc, url)) this.tell('open', { v: it.v, url }); return { action: 'deny' }; });
     wc.on('did-navigate-in-page', (e, url, main) => { if (main && it.k === 'page' && url !== x.url) { x.url = url; this.tell('inpage', { v: it.v, url }); } });

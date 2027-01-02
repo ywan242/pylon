@@ -3,14 +3,15 @@
 // in this phone's browser: Claude's shows a code to bring back (paste), ChatGPT's asks for the one on the card (type).
 // Kept on the phone until it's over, for a phone that puts Pylon away meanwhile: that the page was opened, and what's in the box.
 // It counts for one try only (c.run): the next one has another address.
-const KEY = 'pylon-ai';
+const aiAt = (id) => (id ? `pylon-ai-${id}` : 'pylon-ai'); // (each of this phone's Pylons has its own: pylons.js)
 
 // o: { S, keep, kept, esc, call, drop, drawCard, mac }
 function aiCard({ S, keep, kept, esc, call, drop, drawCard, mac }) {
   let busy = '', told = 0;
+  const KEY = () => aiAt(S.dev && S.dev.id);
   const now = (c) => `${c.run} ${c.detail}`; // (sent, until it says something else)
-  const mine = (c) => { const x = kept(KEY); return x && x.run === c.run ? x : { run: c.run, talk: c.id, v: '' }; };
-  const note = (c, patch) => keep(KEY, Object.assign(mine(c), patch));
+  const mine = (c) => { const x = kept(KEY()); return x && x.run === c.run ? x : { run: c.run, talk: c.id, v: '' }; };
+  const note = (c, patch) => keep(KEY(), Object.assign(mine(c), patch));
   const going = (c) => !!c.checking || busy === now(c);
   const opened = (c) => !!(c.opened || mine(c).opened);
   // Said once more when it may not have gone: the phone's browser came to the front as it was said.
@@ -52,7 +53,7 @@ function aiCard({ S, keep, kept, esc, call, drop, drawCard, mac }) {
       setTimeout(() => { if (busy) { busy = ''; drawCard(); } }, 1500);
     },
     // The conversation it was kept for shows another try, or none: nothing of it stays here.
-    over(talk, cards) { const x = kept(KEY); if (x && x.talk === talk && !cards.some((c) => c.k === 'ai' && c.run === x.run)) keep(KEY, null); },
+    over(talk, cards) { const x = kept(KEY()); if (x && x.talk === talk && !cards.some((c) => c.k === 'ai' && c.run === x.run)) keep(KEY(), null); },
   };
 }
-module.exports = { aiCard };
+module.exports = { aiCard, aiAt };

@@ -177,14 +177,15 @@ async function gather(what, out, r) {
     }
     const v = await P.inLine(id, () => G.pack(P, id, path.join(out, `${id}.bundle`), r.whole ? '' : side.heads(r.peer)[id]));
     heads[id] = v.head; if (v.since) since[id] = v.since;
-    parts['proj:' + id] = await F.list(P.dir(id), { skip: projSkip, kept: await builtKept(id) });
+    parts['proj:' + id] = await F.list(P.dir(id), { skip: projSkip, kept: await builtKept(id), look: () => true });
     parts['hist:' + id] = await F.list(out, { only: [`${id}.bundle`] });
-    repos.push({ dir: P.gitDir(id), at: `the changes of ${p.name}` });
+    repos.push({ dir: P.gitDir(id), at: `the changes of ${p.name}`, part: 'proj:' + id, under: 'Code/' });
     ps.push({ id, name: p.name, ws: wsIn(p.ws), dir: P.dir(id), jobs: jobsOut(id), archived: p.archived || 0 });
   }
   for (const id of what.agents) {
     const t = agentOf(id), dir = pylon.taskDir(id), told = path.join(out, 'told', id);
-    parts['agent:' + id] = await F.list(dir, { skip: (rel) => NOTED.test(rel) });
+    // (its memory goes whatever is in it, as what was said with it does: without it, it's another agent)
+    parts['agent:' + id] = await F.list(dir, { skip: (rel) => NOTED.test(rel), look: (rel) => !/^Memory[^/]*\.md$/.test(rel) });
     fs.mkdirSync(told, { recursive: true, mode: 0o700 });
     const steps = JSON.stringify(t.steps || []);
     fs.writeFileSync(path.join(told, 'steps.json'), steps, { mode: 0o600 });
@@ -223,15 +224,17 @@ async function gather(what, out, r) {
   }
   for (const w of Object.values(wss)) parts['ws:' + w.name.toLowerCase()] = await F.list(w.dir, { only: ['Memory.md'] });
   const roots = rootsOf({ tasks, projects: ps, wss, things });
-  for (const [k, p] of Object.entries(parts)) for (const f of Object.keys(p.files)) if (/(^|\/)\.git\/HEAD$/.test(f) && roots[k]) repos.push({ dir: path.join(roots[k], path.dirname(f)), at: path.join(nameOfPart(k, tasks, ps), path.dirname(path.dirname(f))) });
+  for (const [k, p] of Object.entries(parts)) for (const f of Object.keys(p.files)) if (/(^|\/)\.git\/HEAD$/.test(f) && roots[k]) repos.push({ dir: path.join(roots[k], path.dirname(f)), at: path.join(nameOfPart(k, tasks, ps), path.dirname(path.dirname(f))), part: k, under: f.slice(0, -'.git/HEAD'.length) });
   // A file that holds a key stays by its name. In a repository's history it can't be left out: that's for the user to say.
   // (What the other Pylon has already isn't asked about again.)
+  for (const x of repos) x.also = new Set(parts[x.part].left.filter((l) => l.why === 'key' && l.p.startsWith(x.under)).map((l) => l.p.slice(x.under.length)));
   const saved = await G.keysIn(P, repos, path.join(out, 'look'));
   if (!what.keysSeen) {
     const known = side.known(r.peer), l = saved.map((x) => ({ at: x.at, names: [...new Set(Object.entries(x.files).filter(([h]) => !known.has(h)).map(([h, n]) => n))] })).filter((x) => x.names.length);
     if (l.length) throw Object.assign(new Error(`There may be keys or passwords in files that were saved earlier: ${l.map((x) => `${list(x.names)} (in ${x.at})`).join('; ')}. Look at them first. If they may go, move again with --keys-seen.`), { code: 'keys' });
   }
   fs.rmSync(path.join(out, 'look'), { recursive: true, force: true });
+  await G.withHistory(parts, repos, saved, roots);
   const files = Object.values(parts).reduce((n, p) => n + Object.keys(p.files).length, 0), bytes = Object.values(parts).reduce((n, p) => n + F.bytes(p.files), 0);
   return { parts, things, keys: [...new Set(saved.flatMap((x) => Object.keys(x.files)))], heads, since, tasks, projects: ps, wss, conns: [...cs.values()], hooks, hands,
     from: { name: devices.name(), platform: process.platform, home: os.homedir(), root: workspaces.root },
@@ -242,13 +245,18 @@ const knows = (id) => ({ id, made: madeBy() });
 const othersIn = (B) => T.others(B.dir, conns.tasks.filter((t) => t.kind === 'agent' && t.dir && wsOfTask(t) === B.id).map((t) => `Agents/${t.dir}`).concat(projects().items.filter((p) => p.ws === B.id).map((p) => `Projects/${p.dir}`)));
 const namesFile = (k, peer) => side.baseFile('names have:' + k, peer);
 const namesAt = (k, peer) => KEEP.readJson(namesFile(k, peer), {}, KEEP.isMap);
+// The names of its projects with something set aside, and with changes of agents that left, never joined: neither goes.
+function unjoined(ps) {
+  const P = projects();
+  return { aside: ps.filter((p) => T.filled(path.join(P.dir(p.id), 'Set aside'))).map((p) => p.name), held: ps.filter((p) => Object.entries(P.copies(p.id)).some(([id, c]) => c.held && !(projectOf(agentOf(id) || {}) === p))).map((p) => p.name) };
+}
 // Of its agents and projects, what doesn't go, in words.
 function staysOf(ws) {
-  const P = projects(), ps = P.items.filter((p) => p.ws === ws && !p.arriving && !ofPylon(p)), has = (...d) => { try { return fs.readdirSync(path.join(...d)).some((n) => !n.startsWith('.')); } catch (e) { return false; } };
+  const P = projects(), ps = P.items.filter((p) => p.ws === ws && !p.arriving && !ofPylon(p));
   const off = conns.tasks.filter((t) => t.kind === 'agent' && t.archived && !t.away && wsOfTask(t) === ws), here = off.filter((t) => onPylon(t) && !t.hidden && !t.improve).length, wait = off.filter((t) => putAway(t) && atWork(t));
-  const aside = ps.filter((p) => has(P.dir(p.id), 'Set aside')), held = ps.filter((p) => Object.entries(P.copies(p.id)).some(([id, c]) => c.held && !(projectOf(agentOf(id) || {}) === p)));
+  const { aside, held } = unjoined(ps);
   return [here ? `${here === 1 ? 'An archived agent' : `${here} archived agents`} that changed this Pylon itself` : '', wait.length ? `Archived, with a message that still waits: ${list(wait.map((t) => t.name))}` : '',
-    aside.length ? `What was set aside in ${list(aside.map((p) => p.name))}` : '', held.length ? `Changes of agents that left, never joined, in ${list(held.map((p) => p.name))}` : ''].filter(Boolean);
+    aside.length ? `What was set aside in ${list(aside)}` : '', held.length ? `Changes of agents that left, never joined, in ${list(held)}` : ''].filter(Boolean);
 }
 const wsPart = (kind) => ['ws', 'have', 'cal', 'said'].includes(kind);
 // (One with only its headings says nothing.)
@@ -470,8 +478,19 @@ async function moveAnswer(peer, a) {
   const op = a && a.op;
   if (op === 'hello') { settleHands(a.hands, peer); return { v: VERSION, hands: handsNow() }; }
   if (op === 'units') return unitsOf(a.name);
-  if (op === 'what') return { what: whole(a.what || {}), all: whatsHere() };
+  if (op === 'what') return { what: whole(a.what || {}), all: whatsHere(), ...(a.holds && { holds: await holding(), lost: losing(), off: projects().gone().filter((p) => !ofPylon(p)).map((p) => ({ id: p.id, name: p.name, ws: workspaces.of(p.ws).name })) }) };
   return side.answer(peer, a);
+}
+// The workspaces here with anything that goes besides agents and projects at work, by name.
+async function holding() { const out = []; for (const w of workspaces.list()) if (offUnits(w).length || await T.holds(bundle(w.id), othersIn(bundle(w.id)))) out.push(w.name); return out; }
+// What no move takes along, for each workspace with any (moving-things.js, lost): the user is asked before this Pylon is removed.
+function losing() {
+  const ours = (t) => !t.assistant && !t.hidden && !buildsPylon(t), P = projects();
+  return workspaces.list().map((w) => {
+    const l = conns.tasks.filter((t) => wsOfTask(t) === w.id), ps = P.items.filter((p) => p.ws === w.id && !p.arriving && !ofPylon(p)), o = unjoined(ps);
+    return { ws: w.name, what: T.lost(bundle(w.id), { tasks: l.filter((t) => t.kind !== 'agent' && !t.archived && !t.hidden).length, agents: l.filter((t) => t.kind === 'agent' && t.archived && !t.away && ours(t)).length,
+      open: bundle(w.id).comments.open().length, aside: o.aside, held: o.held }) };
+  }).filter((x) => x.what.length);
 }
 const whatsHere = () => ({ agents: agentsLive().filter((t) => !t.assistant && !t.hidden && !buildsPylon(t)).map((t) => ({ id: t.id, name: t.name, ws: workspaces.of(wsOfTask(t)).name, project: (projectOf(t) || { name: '' }).name, under: (agentOf(t.parent) || { name: '' }).name, away: t.away ? t.away.to : '', going: !!t.away && !t.away.sure, busy: isBusy(t) })),
   projects: projects().live().filter((p) => !ofPylon(p)).map((p) => ({ id: p.id, name: p.name, ws: workspaces.of(p.ws).name })) });
@@ -560,12 +579,12 @@ const wantUnits = (w) => (w.dir === 'to' ? Promise.resolve(unitsOf(w.name)) : wi
 function wantStart(w, u) {
   return outside(() => { const t = trips.start(w.dir, w.peer, Object.assign({ agents: u.agents, projects: u.projects }, u.things ? { things: u.things } : {}, u.off ? { off: true } : {}, w.keysSeen ? { keysSeen: true } : {})); Object.assign(t, { names: u.names.length ? u.names : u.things ? [`What ${w.name} holds`] : u.projects.map((id) => (projects().get(id) || { name: w.name }).name), ws: [w.name], want: w.name }); trips.save(); holdFor(t); return t; });
 }
-function wantOver(w) { toast(w.state === 'done' ? (w.dir === 'to' ? `${w.name} is on ${w.peer.name} now.` : `${w.name} is back from ${w.peer.name}.`) : `${w.name}: not all of it moved.`); }
+function wantOver(w) { if (w.err !== 'Stopped.') toast(w.state === 'done' ? (w.dir === 'to' ? `${w.name} is on ${w.peer.name} now.` : `${w.name} is back from ${w.peer.name}.`) : `${w.name}: not all of it moved.`); }
 function movable() {
   return workspaces.list().map((w) => {
     const l = agentsLive().filter((t) => movesAt(t) && wsOfTask(t) === w.id), ps = projects().live().filter((p) => p.ws === w.id), mine = ps.some(ofPylon);
     const tied = l.filter((t) => ((t.access || {}).folders || []).some((f) => f && typeof f.path === 'string' && f.on !== false && !KEEP.within(f.path, workspaces.root)));
-    return { ws: w.id, name: w.name, agents: l.map((t) => t.name), projects: ps.filter((p) => !ofPylon(p)).map((p) => p.name), archived: conns.tasks.filter((t) => putAway(t) && wsOfTask(t) === w.id).length, busy: l.filter(atWork).map((t) => t.name),
+    return { ws: w.id, name: w.name, ais: [...new Set(l.map((t) => t.agent || 'claude'))], agents: l.map((t) => t.name), projects: ps.filter((p) => !ofPylon(p)).map((p) => p.name), archived: conns.tasks.filter((t) => putAway(t) && wsOfTask(t) === w.id).length, busy: l.filter(atWork).map((t) => t.name),
       stays: mine ? 'Changes this Pylon itself' : tied.length ? `${list(tied.map((t) => t.name))} ${tied.length === 1 ? 'uses' : 'use'} folders on this Mac` : '' };
   });
 }
@@ -574,18 +593,33 @@ function moveWs(home, ids, dir, opts) {
   const h = devices.homeOf(home), peer = h && { id: h.id, name: h.name };
   if (!wants || !peer) throw new Error('This Pylon isn’t connected with that one.');
   if (!['to', 'back'].includes(dir)) throw new Error('to or back');
-  const l = (ids || []).map((id) => workspaces.list().find((w) => w.id === id));
+  const all = workspaces.list(), l = (ids || []).map((id) => all.find((w) => w.id === id));
+  // By name, also one that's only there: it's made here as its things come.
+  if (dir === 'back') for (const n of (opts && opts.names) || []) l.push(all.find((w) => w.name.toLowerCase() === String(n).toLowerCase()) || { id: '', name: String(n) });
   if (!l.length || l.includes(undefined)) throw new Error('That workspace isn’t here.');
   for (const w of l) wants.add(home, peer, w.id, w.name, dir, !!(opts && opts.keysSeen));
   return moves(home);
 }
 const moves = (home) => (wants ? wants.say(home) : []).map((w) => { const t = w.trip && trips.get(w.trip); return Object.assign(w, { trip: undefined, step: t ? lineOf(t) : '' }); });
 function stopMoves(home, names) { const on = wants.of(home).map((w) => w.trip).filter(Boolean); wants.stop(home, names); for (const id of on) if (wants.l.some((w) => w.trip === id && w.state !== 'on')) trips.stop(id); return moves(home); }
-// How many agents are there now: asked there, else what's known here.
+// How many agents are there now: asked there, else what's known here. Only for showing: nothing is removed by it (onlyThere).
 async function there(home) {
   const h = devices.homeOf(home);
   if (!h) return 0;
   try { return (await far({ id: h.id, name: h.name }, { op: 'what', what: {} }, 8)).all.agents.filter((t) => !t.away).length; } catch (e) { return agentsLive().filter((t) => t.away && t.away.home === home && t.away.sure).length; }
+}
+
+// What would go with that Pylon: its agents, and the projects that aren't here too. back: the workspaces there with anything in
+// them, by name. lost: what no move takes along, [{ ws, what: [in words] }]. Only its own answer counts: without one it throws.
+async function onlyThere(home) {
+  const h = devices.homeOf(home), peer = h && { id: h.id, name: h.name };
+  if (!h) throw new Error('This Pylon isn’t connected with that one.');
+  const { all, holds, lost, off } = await withLink(peer, () => far(peer, { op: 'what', what: {}, holds: true }, 30)), here = new Set(projects().live().map((p) => p.id)), at = all.agents.filter((t) => !t.away);
+  if (!Array.isArray(holds) || !Array.isArray(lost) || !Array.isArray(off)) throw new Error('It didn’t say what it has.');
+  // (an archived project stays there as well, so it's lost only when it isn't here)
+  const kept = new Set(projects().items.filter((p) => !p.arriving).map((p) => p.id));
+  for (const p of off.filter((x) => !kept.has(x.id))) { let w = lost.find((x) => x.ws === p.ws); if (!w) lost.push(w = { ws: p.ws, what: [] }); w.what.push(`${p.name}, an archived project`); }
+  return { agents: at.length, projects: all.projects.filter((p) => !here.has(p.id)).length, back: [...new Set([...at, ...all.projects].map((x) => x.ws).concat(holds))], lost };
 }
 
 // What a page asks with (devices-main.js); it hears 'moves', with the other Pylon's id, when something moved on.
@@ -595,7 +629,9 @@ function movePage(cmd, arg) {
     case 'move-able': return movable();
     case 'moves': return moves(String(arg || ''));
     case 'move-there': return there(String(arg || ''));
-    case 'move-ws': return moveWs(String(a.home), a.ws, a.dir, { keysSeen: !!a.keysSeen });
+    case 'move-left': return onlyThere(String(arg || ''));
+    case 'move-forget': return trips && trips.forget(String(arg || ''));
+    case 'move-ws': return moveWs(String(a.home), a.ws, a.dir, { keysSeen: !!a.keysSeen, names: a.names });
     case 'move-stop': return stopMoves(String(a.home), a.names);
     default: return null;
   }

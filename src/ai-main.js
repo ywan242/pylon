@@ -214,6 +214,8 @@ async function agentStatus() {
     httpSetup: `URL: ${url}\nHeader: Authorization: Bearer ${conf.token}`,
   };
 }
+// The AIs signed in here. (A failed look throws.)
+const signedHere = async () => { const st = await agentStatus(); return Object.keys(AI_NAME).filter((id) => st[id] && st[id].found && st[id].auth && st[id].auth.signedIn); };
 
 // An AI's program, installed when it isn't on this Mac yet (Connect, here and in talk-main.js). → { ok }, or { ok: false, message };
 // installing: another press was first, and is signing in already.
@@ -244,7 +246,7 @@ async function installed(id) {
 function onSignInOpen(id, url) {
   signInTabs[id] = { url };
   const now = signIns[id].now();
-  if (!now.type && !now.quiet) shell.openExternal(url).catch(() => {}); // (a code to type there is read first, and a phone opens it itself: a button there does)
+  if (!now.type && !now.quiet && !now.away) shell.openExternal(url).catch(() => {}); // (a code to type there is read first, and a phone or the owner's Mac opens it itself: a button there does)
   sendPages('login', Object.assign({ id, state: 'waiting', url }, now));
 }
 function onSignInDone(id, r) {
@@ -386,5 +388,5 @@ function aiGo(id, k) {
 
 module.exports = { take,
   agentName, friendly, onToolCall, claudeDefaultModel, updateAgents, agentOptions, agyModelsNow, testAuthNow, setTestAuth,
-  agentStatus, installed, onSignInOpen, onSignInDone, subagentEnv, AI_NAME, aiTrouble, aiView, aiNeeds, aiKey, aiOf, aiHit, aiUntil, aiLook, aiTry, aiClear, aiPaused,
+  agentStatus, signedHere, installed, onSignInOpen, onSignInDone, subagentEnv, AI_NAME, aiTrouble, aiView, aiNeeds, aiKey, aiOf, aiHit, aiUntil, aiLook, aiTry, aiClear, aiPaused,
   aiResume };

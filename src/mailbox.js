@@ -65,6 +65,10 @@ class MailOut extends Box {
   async after(seq) { return (await this.ask('GET', `/m?after=${seq}`)).log.map(({ seq: n, d }) => { const h = (this.read1(d) || [{}])[0]; return { seq: n, h, read: readTo(h) }; }); }
   // That Mac disconnected this device while it was away (MailIn.bye).
   async over() { return (await this.ask('GET', '/m')).log.some((x) => { const y = this.read1(x.d); return !!y && !!y[0].bye; }); }
+  // This device disconnects itself, and that Mac isn't there to hear it.
+  off() { return this.write({ off: 1 }); }
+  // Which phones this Mac has, for a Pylon in the cloud (phone-pylons.js). n: the newest holds.
+  phones(of, n) { return this.write({ phones: of, n }); }
   write(head, b) { return this.ask('POST', '/m', this.shut(head, b), { 'x-write': this.word }); }
 }
 // Whether one more fits beside those that wait there already. l: [{ size, at (when it was put) }]
@@ -125,20 +129,21 @@ class Waiting {
   end() { this.over = true; clearTimeout(this.timer); }
 }
 
-// The Mac it's for. o: { key, relay, owner, mids: { its number: when } (what came this way, kept by whoever keeps the device), save(), does(m) }
+// The Mac it's for. o: { key, relay, owner, mids: { its number: when } (what came this way, kept by whoever keeps the device), save(), does(m), off() (it disconnected itself), phones({ of, n }) (which that Mac has) }
 class MailIn extends Box {
-  constructor(o) { super(o); this.own = b64u(derive(Buffer.from(String(o.owner)), 'pylon', 'mail owner')); }
+  constructor(o) { super(o); this.ready = new Promise((r) => { this.isReady = r; }); this.own = b64u(derive(Buffer.from(String(o.owner)), 'pylon', 'mail owner')); }
+  // (ready: read once, or over.)
   // All that's there, done in the order written. Asked while it reads: read again after.
   read() {
     if (this.now) { this.again = true; return this.now; }
-    this.now = (async () => { do { this.again = false; await this.once(); } while (this.again && !this.over); })().catch((e) => { if (!this.over) console.error('What waited:', e.message); }).finally(() => { this.now = null; });
+    this.now = (async () => { do { this.again = false; await this.once(); } while (this.again && !this.over); this.isReady(); })().catch((e) => { if (!this.over) console.error('What waited:', e.message); }).finally(() => { this.now = null; });
     return this.now;
   }
   async once() {
     let log;
     try { log = (await this.ask('GET', '/m')).log; } catch (e) { if (e.code !== 410 || this.over) throw e; await this.make(); return; }
     const all = new Map(), undone = new Set(), t = Date.now(), { mids } = this.o, half = [], last = log.length ? log[log.length - 1].seq : 0;
-    let any = false, size = 0, many = 0, read = 0;
+    let gone = false, phones = null, any = false, size = 0, many = 0, read = 0;
     // (One it had read by then isn't taken back any more, and whoever wrote it knows.)
     const undo = (id) => { const m = all.get(id); if (!m || !m.seqs.length || m.seqs[m.seqs.length - 1] > read) undone.add(id); };
     for (const { seq, d } of log) {
@@ -146,6 +151,8 @@ class MailIn extends Box {
       if (!h || readTo(h)) { if (h) read = Math.max(read, readTo(h)); else any = true; continue; }
       any = true;
       if (h.undo) { undo(String(h.undo)); continue; }
+      if (h.off) { gone = true; continue; }
+      if (Array.isArray(h.phones)) { if (!phones || h.n > phones.n) phones = { of: h.phones, n: h.n }; continue; }
       const mid = String(h.mid || ''), m = all.get(mid) || { n: h.n, at: 0, seqs: [], parts: new Map() };
       if (!mid || !(h.i >= 0 && h.i < h.n && h.n === m.n)) continue;
       m.parts.set(h.i, x[1]); m.seqs.push(seq); m.at = Number(h.at) || 0; all.set(mid, m);
@@ -169,6 +176,8 @@ class MailIn extends Box {
         mids[mid] = t; this.o.save();
       } catch (e) { console.error('What waited:', e.message); } // (the one who wrote it asks again when they're both here, and hears why)
     }
+    if (phones && this.o.phones && !this.over) { try { this.o.phones(phones); } catch (e) { console.error('What waited:', e.message); } }
+    if (gone && this.o.off && !this.over) { this.o.off(); return; } // (what it wrote before that is done)
     if (any && !this.over) await this.ask('PUT', '/keep', JSON.stringify({ to: last, keep: half, add: this.shut({ done: last }) }), { 'x-owner': this.own });
   }
   async make() {
@@ -176,15 +185,16 @@ class MailIn extends Box {
     await this.ask('PUT', '', JSON.stringify({ write: h(this.word), owner: h(this.own) })).catch((e) => { if (e.code !== 409) throw e; });
   }
   // Disconnected while that device is away: it finds this, and forgets what it kept.
-  async bye() { this.over = true; await this.ask('PUT', '/keep', JSON.stringify({ to: Number.MAX_SAFE_INTEGER, keep: [], add: this.shut({ bye: 1 }) }), { 'x-owner': this.own }); }
-  end(gone) { this.over = true; if (gone) this.ask('DELETE', '', undefined, { 'x-owner': this.own }).catch(() => {}); }
+  async bye() { this.over = true; this.isReady(); await this.ask('PUT', '/keep', JSON.stringify({ to: Number.MAX_SAFE_INTEGER, keep: [], add: this.shut({ bye: 1 }) }), { 'x-owner': this.own }); }
+  end(gone) { this.over = true; this.isReady(); if (gone) this.ask('DELETE', '', undefined, { 'x-owner': this.own }).catch(() => {}); }
 }
 
 // A device's place for what waits, beside its link l (src/guests.js, src/phone.js): what's in it is asked of this Pylon as if it
 // came over the link, with the same checks. d: the device, as it's kept.
-function mailIn(d, l, save) {
+// more: { off(), phones(a) }, as MailIn's
+function mailIn(d, l, save, more) {
   if (!d.mids) d.mids = {};
-  const box = new MailIn({ key: d.key, relay: d.relay, owner: d.owner, mids: d.mids, save, does: async (m) => {
+  const box = new MailIn({ key: d.key, relay: d.relay, owner: d.owner, mids: d.mids, save, ...more, does: async (m) => {
     for (const x of m.files) await l.fns.get('file')({ f: x.f, name: x.name, type: x.type, first: true, last: true, d: x.b.toString('base64') });
     const r = await l.fns.get(m.fn)(Object.assign({}, m.a, { mid: m.mid }));
     if (r && r.files) throw new Error('Its files didn’t arrive.');

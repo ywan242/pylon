@@ -36,6 +36,17 @@ section h2, .ui-section-head h2 { margin: 0; font-size: var(--t-sm); line-height
 .row .r > #acctMail { width: 176px; } .mailrow.has .r > #acctMail { width: 162px; }
 .row .r > .ui-field.code { width: auto; min-width: 96px; field-sizing: content; text-align: center; font-variant-numeric: tabular-nums; } .ui-field.code.error { border-color: var(--bad); }
 #you .group + .ui-section-head, #you .note + .ui-section-head { margin-top: 28px; }
+/* The cloud: what's there and how it's doing, its fee in a column of its own, the bills, the limit. */
+#cloud .group + .group { margin-top: 4px; } #cloud .r { flex-wrap: nowrap; gap: 12px; } #cloud .r > .quiet + .ui-button { margin-left: -6px; }
+.cico { flex: none; display: grid; } .row .go { flex: none; color: var(--text-faint); } .nogo { width: 12px; } #cloud .row > .l > .t { overflow-wrap: anywhere; }
+.fee { min-width: 84px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; } #cloud .num { color: var(--text-dim); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.livt { display: inline-flex; align-items: center; gap: 7px; color: var(--text-dim); white-space: nowrap; } .livt.bad { color: var(--bad); }
+.livt i { width: 7px; height: 7px; border-radius: 50%; box-sizing: border-box; flex: none; } .livt.ok i { background: var(--ok); } .livt.warn i { background: var(--warn); } .livt.bad i { background: var(--bad); } .livt.off i { border: 1.5px solid var(--text-faint); }
+.cbar { flex: none; width: 150px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; } .cbar i { display: block; height: 100%; border-radius: 3px; background: var(--accent); } .cbar.wa i { background: var(--warn); }
+.cpast { min-height: 40px; } .cwhat { font-weight: 400; color: var(--text-faint); } .row.open:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.cfield { display: inline-flex; align-items: center; gap: 6px; color: var(--text-dim); } .cfield .ui-field { width: 84px; text-align: right; font-variant-numeric: tabular-nums; }
+.cbill .cline { display: flex; justify-content: space-between; gap: var(--s-4); padding: 9px 0; line-height: 20px; } .cline + .cline { border-top: 1px solid var(--line); } .cline small { margin-left: var(--s-2); font-size: var(--t-sm); color: var(--text-faint); }
+@media (max-width: 820px) { #cloud .r { flex-wrap: wrap; } }
 /* An AI: its mark, its name, its state in two words. */
 .aimark { flex: none; width: 18px; height: 18px; }
 .row .st { display: inline-flex; align-items: center; gap: 6px; color: var(--text-faint); font-size: var(--t-sm); white-space: nowrap; }

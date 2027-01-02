@@ -1,7 +1,7 @@
 'use strict';
 // This Pylon's devices: the Macs that may use it (home.js), the phones (phone.js), and the other Macs' Pylons it opens
 // (there.js). Kept in devices.json, sealed as the vault is: it holds each connection's key.
-const { Menu, Notification, powerMonitor, powerSaveBlocker, nativeTheme } = require('electron');
+const { Menu, Notification, net, powerMonitor, powerSaveBlocker, nativeTheme } = require('electron');
 const { notify } = require('./notify');
 const { EventEmitter } = require('events');
 const crypto = require('crypto');
@@ -11,8 +11,11 @@ const { Offer, join, LinkOffer, joinLink, makeLink, parseConnect, deviceName, Li
 const { Home } = require('./home');
 const { There } = require('./there');
 const { Waits } = require('./waits');
+const { Asks } = require('./needs-there');
+const { menuRows } = require('./devices-menu');
 const { Phones } = require('./phone');
 const { newKeys } = require('./push');
+const { PhonePylons } = require('./phone-pylons');
 const qrcode = require('./qrcode'); // qrcode-generator by Kazuhiko Arase (MIT)
 
 const PHONE_MS = 10 * 60000; // how long a QR code works
@@ -26,22 +29,32 @@ class Devices extends EventEmitter {
     this.offer = null; this.joining = null;
     this.waiting = null; // the link that waits to be opened (kept as data.link), as it listens
     this.asked = new Map(); // links asked about here, not used yet: id → link
-    this.home = new Home(Object.assign({ writes: (d, l) => this.phones.writes(d, l) }, o.home));
+    const pushKeys = () => { if (!this.data.push) { this.data.push = newKeys(); this.save(); } return this.data.push; };
+    this.pylons = new PhonePylons(this, { relay: o.relay, may: !!o.cloud, pushKeys }); // the user's Pylon in the cloud, on their phone too
+    this.home = new Home(Object.assign({ writes: (d, l) => this.phones.writes(d, l), phoneLet: (d, a) => this.pylons.let(d, a), phonesAre: (d, a) => this.pylons.are(d, a) }, o.home));
     this.waits = new Map(); // what's written here to another Mac that's off, by that Mac (waits.js)
+    this.needed = new Map(); // how many things wait for the user on another Mac's Pylon, where there are any, by that Mac
+    this.counts = new Map(); // who asks for that number, for one that isn't shown (needs-there.js)
     this.home.on('change', (seat) => { const d = seat && this.device(seat.id); if (d) { d.last = Date.now(); this.save(); } this.awake(); o.changed(); });
     this.home.on('menu', (p) => this.emit('menu', p));
-    this.phones = new Phones(Object.assign({ keep: () => this.save(), off: (d) => this.disconnect(d.id), pushKeys: () => { if (!this.data.push) { this.data.push = newKeys(); this.save(); } return this.data.push; } }, o.phone));
+    this.phones = new Phones(Object.assign({ keep: () => this.save(), out: (d) => this.disconnect(d.id), pushKeys, pylons: () => this.pylons.said(), pylonJoin: (d, a) => this.pylons.join(d, a), phonesAre: (d, a) => this.pylons.are(d, a) }, o.phone));
     this.phones.on('change', (p) => { if (p && p.on) { p.d.last = Date.now(); this.save(); } o.changed(); });
-    this.data = { devices: [], homes: [], shown: '', link: null, notice: '' };
+    this.data = { devices: [], homes: [], away: [], left: [], shown: '', link: null, notice: '' };
     try { if (fs.existsSync(o.file)) this.data = Object.assign(this.data, JSON.parse(o.safe.decryptString(Buffer.from(fs.readFileSync(o.file, 'utf8'), 'base64')))); } catch (e) { console.error('Devices:', e.message); this.shut = true; }
     for (const ev of ['on-ac', 'on-battery']) powerMonitor.on(ev, () => this.awake());
+    powerMonitor.on('resume', () => { for (const c of this.counts.values()) c.woke(); });
   }
   start() {
-    for (const d of this.data.devices) this.on_(d).add(d);
+    for (const d of this.data.devices.filter((x) => !x.by)) this.on_(d).add(d);
+    for (const d of this.data.devices.filter((x) => x.by)) { // (brought by a Mac: phone-pylons.js, first)
+      const f = this.pylons.first(d), add = () => { if (this.device(d.id) === d) this.phones.add(d); };
+      if (f) f.then(add); else add();
+    }
     if (this.data.link) this.linkWait();
     for (const h of this.data.homes) this.waitsOf(h);
-    this.awake();
+    this.awake(); this.pylons.say();
     if (!this.o.shut()) this.reopen();
+    this.watches = true; this.watch();
   }
   // Where a device is kept: a phone isn't given a screen here, as a Mac is.
   on_(d) { return d.kind === 'phone' ? this.phones : this.home; }
@@ -54,6 +67,24 @@ class Devices extends EventEmitter {
     }
     return this.waits.get(h.id);
   }
+  // How many things wait for the user on that Pylon. 0 also when it can't be told: it's off, or too old to say.
+  needs(id) { return this.needed.get(id) || 0; }
+  needIs(id, n) { if (this.needs(id) === n) return; if (n) this.needed.set(id, n); else this.needed.delete(id); this.o.changed(); this.placed(); this.emit('needs', id, n); }
+  // Something on a Pylon of theirs that isn't the one shown waits for the user. placed: the shown one's panel is told.
+  elsewhere(id) { return this.data.homes.some((h) => h.id !== id && this.needs(h.id) > 0) || this.clouds().list.some((x) => x.needs && (!x.home || x.home !== id)); }
+  clouds() { return this.o.cloud ? this.o.cloud() : { offer: false, list: [] }; } // (account-main.js, cloudSide)
+  placed() { if (this.there) this.there.place(); }
+  // One asks for each Pylon that isn't shown: the one that is says it itself.
+  watch() {
+    if (!this.watches) return;
+    const shown = this.there ? this.there.home.id : '';
+    for (const [id, c] of this.counts) if (id === shown || !this.homeOf(id)) { c.end(); this.counts.delete(id); }
+    for (const id of [...this.needed.keys()]) if (!this.homeOf(id)) this.needIs(id, 0);
+    for (const h of this.data.homes) if (h.id !== shown && !this.counts.has(h.id)) this.o.outside(() => {
+      const c = new Asks(h); c.n = this.needs(h.id);
+      c.on('change', (n) => this.needIs(h.id, n)); this.counts.set(h.id, c);
+    });
+  }
   device(id) { return this.data.devices.find((d) => d.id === id); }
   homeOf(id) { return this.data.homes.find((d) => d.id === id); }
   // (What couldn't be opened isn't written over.)
@@ -65,8 +96,9 @@ class Devices extends EventEmitter {
     return { mac: this.name(), on: of ? of.name : '', also, awake: !!this.o.settings.get('keepAwake'),
       // (When it ends, never the link itself: this goes to many places.)
       link: this.data.link ? { until: this.data.link.until } : null,
-      devices: this.data.devices.map((d) => ({ id: d.id, name: d.name, phone: d.kind === 'phone', last: d.last || 0, now: on.some((s) => s.id === d.id) })),
-      homes: this.data.homes.map((h) => ({ id: h.id, name: h.name, last: h.last || 0 })) };
+      back: this.data.devices.length && this.o.putBack ? this.o.putBack() : 0, // (on a server: when the backup was made that it was brought back from)
+      devices: this.data.devices.map((d) => ({ id: d.id, name: d.name, phone: d.kind === 'phone', last: d.last || 0, now: on.some((s) => s.id === d.id), ...(this.pylons.by(d).length && { phones: this.pylons.by(d).map((x) => x.name) }) })),
+      homes: this.data.homes.map((h) => ({ id: h.id, name: h.name, last: h.last || 0, cloud: !!h.cloud, needs: this.needs(h.id), ...(this.stay(h).length && { phones: this.stay(h) }), ...((h.phonesOut || []).length && { out: h.phonesOut.map((x) => x.name) }) })) };
   }
   // Only while it's plugged in: so agents keep working, and devices can reach it. The screen sleeps.
   awake() {
@@ -123,7 +155,11 @@ class Devices extends EventEmitter {
   // (A second iPhone is “iPhone 2”: they don't say whose they are.)
   called(name) { const has = (x) => this.data.devices.some((d) => d.name === x); let x = name; for (let n = 2; has(x); n++) x = `${name} ${n}`; return x; }
   added(r) {
-    const d = { id: crypto.randomBytes(6).toString('hex'), name: this.called(r.name || 'Another Mac'), kind: r.kind || 'mac', key: r.key, room: r.room, owner: r.owner, relay: r.relay, added: Date.now(), last: 0 };
+    // (A Mac connected anew with the user's Pylon in the cloud: its entry from before makes room, and its name is free again.)
+    const old = this.pylons.before(r);
+    for (const x of old) this.disconnect(x.id, true);
+    const d = { id: crypto.randomBytes(6).toString('hex'), name: this.called(r.name || 'Another Mac'), kind: r.kind || 'mac', key: r.key, room: r.room, owner: r.owner, relay: r.relay, added: Date.now(), last: 0, ...(r.by && { by: r.by, of: r.of, pushKeys: r.pushKeys, ...(r.mac && { mac: r.mac }) }) };
+    if (old.length) this.pylons.follow(d, old);
     this.data.devices.push(d); this.save();
     // Its connection lives on after what let it in: added by an agent's command (pyl devices connect), all
     // that's done on it later would count as that agent's, and no page it opens would come to its screen.
@@ -177,13 +213,17 @@ class Devices extends EventEmitter {
     n.on('click', () => { const w = this.o.win(); if (w && !w.isDestroyed() && !this.there) { this.o.opened(); w.show(); w.focus(); } });
     n.show();
   }
-  disconnect(id) {
+  // again: not for good, by Pylon itself (phone-pylons.js). phones: a Mac's, with the phones it brought here.
+  disconnect(id, again, phones) {
     const d = this.device(id);
     if (!d) return false;
+    if (phones) for (const x of this.pylons.by(d)) this.disconnect(x.id);
+    if (!again) this.pylons.off(d);
     this.data.devices = this.data.devices.filter((x) => x !== d);
     if (this.data.notice === id) { this.data.notice = ''; this.emit('notice'); }
     this.save(); this.on_(d).remove(d); this.awake(); this.o.changed();
-    this.emit('off', d);
+    this.emit('off', d, !!again);
+    if (d.kind === 'phone') this.pylons.lost(d); // (out of the Pylon in the cloud too, where this one brought it)
     return true;
   }
 
@@ -200,9 +240,11 @@ class Devices extends EventEmitter {
       return { error: ['wrong', 'old', 'no', 'busy', 'offline'].includes(e.code) ? e.message : 'Pylon’s relay can’t be reached. Check the internet connection and try again.', code: e.code || '' };
     } finally { if (this.joining === stop) this.joining = null; }
   }
-  joined(r, said) {
-    const h = { id: crypto.randomBytes(6).toString('hex'), name: r.name || 'Another Mac', key: r.key, room: r.room, relay: r.relay, added: Date.now(), last: 0 };
-    this.data.homes.push(h); this.save();
+  // cloud: the thing at Pylon's cloud that it is (cloud-pylon.js). Connected by itself, so it isn't put in the window.
+  joined(r, said, cloud) {
+    const h = { id: crypto.randomBytes(6).toString('hex'), name: r.name || 'Another Mac', key: r.key, room: r.room, relay: r.relay, added: Date.now(), last: 0, ...(cloud && { cloud }) };
+    this.data.homes.push(h); this.save(); this.watch();
+    if (cloud) { this.pylons.came(h); this.o.changed(); return h; }
     setImmediate(() => this.show(h.id, said).catch((e) => console.error('Devices:', e)));
     return h;
   }
@@ -233,17 +275,53 @@ class Devices extends EventEmitter {
       return { fault: ['old', 'used', 'offline'].includes(e.code) ? e.code : 'net' };
     } finally { if (this.joining === stop) this.joining = null; }
   }
+  // The user's own Pylon in the cloud (cloud-pylon.js): they ordered it, so nothing is asked. It never ends a connecting of theirs. → its id here
+  // It's called as they ordered it, whatever its machine calls itself.
+  async cloudJoin(L, cloud, name) {
+    if (this.shut || !this.o.safe.isEncryptionAvailable()) throw Object.assign(new Error('No Keychain.'), { code: 'shut' });
+    const r = await joinLink(L, { name: this.name(), kind: 'mac', was: this.data.left.map((x) => ({ room: x.room, ago: Math.max(0, Date.now() - x.at) })) });
+    return this.joined({ ...r, name: name || r.name }, false, cloud).id;
+  }
   joinEnd() { if (this.joining) this.joining.abort(); this.joining = null; return true; }
+  // The user's Pylon in the cloud was removed (cloud-entry.js): its entry is nowhere to be seen, and kept, as it may be brought back.
+  async aside(id) {
+    if (this.there && this.there.home.id === id) await this.showHere(); // (first: closing it gives its waiting messages a connection again)
+    const h = this.homeOf(id);
+    if (!h || this.shut) return;
+    if (this.data.shown === id) this.data.shown = '';
+    this.data.homes = this.data.homes.filter((x) => x !== h); this.data.away.push(h);
+    this.waitsOf(h).end(); this.waits.delete(id);
+    this.save(); this.watch(); this.o.changed();
+  }
+  back(id) {
+    const h = this.data.away.find((x) => x.id === id);
+    if (!h) return;
+    this.data.away = this.data.away.filter((x) => x !== h); this.data.homes.push(h);
+    this.waitsOf(h); this.save(); this.watch(); this.pylons.came(h); this.o.changed();
+  }
+  // It was connected as any Mac, and is this thing at Pylon's cloud.
+  // name: what it's ordered under. (A machine calls itself after its address.)
+  mark(id, cloud, name) { const h = this.homeOf(id) || this.data.away.find((x) => x.id === id); if (h && (h.cloud !== cloud || (name && h.name !== name))) { h.cloud = cloud; if (name) h.name = name; this.save(); if (this.homeOf(id)) this.pylons.came(h); this.o.changed(); } }
+  // One in the cloud this Mac gave up, or that let it go: where the two met is remembered. That Pylon may not have heard it, or be brought
+  // back from a backup with this Mac still in it; connected anew (cloudJoin), it's told, and takes that entry out. Which Pylon it was
+  // says nothing: brought back, it may be another thing at Cloud. So each of the user's own in the cloud hears them all.
+  left(h) { if (h.cloud) this.data.left = [{ room: h.room, at: Date.now() }, ...this.data.left.filter((x) => x.room !== h.room)].slice(0, 20); }
   forget(id) {
     const h = this.homeOf(id);
-    if (!h) return false;
+    if (!h) {
+      const a = this.data.away.find((x) => x.id === id);
+      if (a) { this.waitsOf(a).end(true); this.waits.delete(id); this.data.away = this.data.away.filter((x) => x !== a); this.left(a); this.save(); }
+      return false;
+    }
     if (this.there && this.there.home.id === id) this.showHere();
     this.data.homes = this.data.homes.filter((x) => x !== h);
-    this.waitsOf(h).end(true); this.waits.delete(id);
-    this.save(); this.o.changed();
+    this.waitsOf(h).end(true); this.waits.delete(id); this.left(h);
+    this.save(); this.watch(); this.o.changed();
     return true;
   }
-  byeOf(h) { if (this.forget(h.id)) this.o.say(`${h.name} disconnected this Mac.`); }
+  byeOf(h) { const l = this.stay(h); if (this.forget(h.id)) this.o.say(`${h.name} disconnected this Mac.${l.length ? ` ${l.join(', ')} ${l.length > 1 ? 'stay' : 'stays'} connected with it.` : ''}`); }
+  // This Mac's phones that may be on that Pylon in the cloud: without this Mac they go on there.
+  stay(h) { return h.phones ? this.data.devices.filter((d) => d.kind === 'phone').map((d) => d.name) : []; }
   // Pylon's window shows that Mac's. This one's goes on behind it: its own agents, its own devices.
   // said: it just connected with a link, and says so once it's there.
   async show(id, said) {
@@ -252,11 +330,13 @@ class Devices extends EventEmitter {
     await this.o.leave();
     const bounds = (this.there ? this.there.win : win).getBounds();
     if (this.there) await this.close();
-    const T = this.there = new There(Object.assign({ home: h, bounds, said, waits: this.waitsOf(h) }, this.o.there));
-    T.on('reached', (name) => { if (name) h.name = name; this.save(); });
+    const T = this.there = new There(Object.assign({ home: h, bounds, said, waits: this.waitsOf(h), elsewhere: () => this.elsewhere(h.id), paused: () => this.clouds().list.some((x) => x.home === h.id && x.state === 'paused') }, this.o.there));
+    T.on('reached', (name) => { if (name && !h.cloud) h.name = name; this.save(); this.emit('reached', h); this.pylons.say(); });
     T.on('bye', () => { if (this.there === T) this.byeOf(h); });
     T.on('unreached', () => { if (this.there === T) { this.showHere(true); this.o.say(`${h.name} can’t be reached.`); } });
+    T.on('needs', (n) => { if (this.there === T) this.needIs(h.id, n); });
     T.on('close', () => this.o.close());
+    this.watch();
     win.hide();
     this.o.opened();
     this.data.shown = id; this.save(); this.o.changed();
@@ -283,7 +363,7 @@ class Devices extends EventEmitter {
   // Asks that Mac's Pylon (home.js: report, remote): over the window's connection when it's shown here, else one
   // made for this. name: as in its list, or part of it. secs: how long to try to reach it.
   async ask(name, fn, arg, secs = 25) {
-    const k = String(name).toLowerCase(), l = this.data.homes, h = l.find((x) => x.id === name || x.name.toLowerCase() === k) || l.find((x) => x.name.toLowerCase().includes(k));
+    const k = String(name).toLowerCase(), l = this.data.homes, h = l.find((x) => x.id === name || x.name.toLowerCase() === k) || l.find((x) => x.name.toLowerCase().includes(k)) || this.data.away.find((x) => x.id === name);
     if (!h) throw new Error(`No connected Pylon “${name}”. ${l.length ? `This Mac can open: ${l.map((x) => x.name).join(', ')}.` : 'This Mac isn’t connected to another Pylon: + › Connect a device.'}${this.data.devices.some((d) => d.name.toLowerCase().includes(k)) ? ' That one uses this Pylon, not the other way round: to read its own log, connect this Mac to it.' : ''}`);
     const own = this.waitsOf(h).link, link = own || new Link(Object.assign({ home: false }, h)).start();
     let late;
@@ -312,12 +392,14 @@ class Devices extends EventEmitter {
     const l = await Promise.all(this.data.homes.map(async (h) => `${h.name} · ${await this.ask(h.id, 'remote', { argv: ['hi'] }, 10).then((r) => `answers · ${r.got.out}`, (e) => e.message)}`));
     return { out: `${l.join('\n')}\n\nWhat's on one: pyl remote "<Mac>" list`, code: 0 };
   }
-  async close() { const T = this.there; this.there = null; if (!T) return; T.win.hide(); await T.end(); if (T.waits.link === T.link) T.waits.use(null); nativeTheme.themeSource = this.o.settings.get('theme'); }
+  async close() { const T = this.there; this.there = null; if (!T) return; T.win.hide(); await T.end(); if (T.waits.link === T.link) T.waits.use(null); nativeTheme.themeSource = this.o.settings.get('theme'); this.watch(); }
   // The row at the bottom of the side panel: which Pylon is shown.
   menu(at, openSettings) {
-    const shown = this.there ? this.there.home.id : '';
-    const items = this.data.homes.map((h) => ({ label: h.name, type: 'radio', checked: h.id === shown, click: () => this.show(h.id) }));
-    Menu.buildFromTemplate([...items, { label: 'This Mac', type: 'radio', checked: !shown, click: () => this.showHere() }, { type: 'separator' }, { label: 'Devices…', click: openSettings }])
+    const rows = menuRows({ shown: this.there ? this.there.home.id : '', homes: this.data.homes, cloud: this.clouds(), up: (h) => this.waitsOf(h).up(), needs: (h) => this.needs(h.id), online: net.isOnline() });
+    // (The page of one in the cloud is this Mac's own, whatever is shown.)
+    const page = async (id) => { await this.showHere(); this.o.page(`browser://cloud/${id ? `?id=${encodeURIComponent(id)}` : ''}`); };
+    const item = (r) => (r.line ? { type: 'separator' } : { label: r.label, ...(r.on !== undefined && { type: 'radio', checked: r.on }), click: () => (r.page !== undefined ? page(r.page) : r.home ? this.show(r.home) : this.showHere()) });
+    Menu.buildFromTemplate([...rows.map(item), { label: 'Devices…', click: openSettings }])
       .popup({ window: this.there ? this.there.win : this.o.win(), x: Math.round(at.x), y: Math.round(at.y), here: true });
     return true;
   }

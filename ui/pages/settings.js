@@ -384,11 +384,17 @@ function renderDevices() {
   const D = S.devices;
   let h = head('Devices');
   if (!D) { $('devices').innerHTML = h; return; }
+  // Phones that got a Pylon in the cloud from this Mac (docs/PHONE-PYLONS.md): without the Mac they go on there.
+  const many = (l) => l.length > 1, names = (l) => l.map(esc).join(', '), stays = (x) => (x.phones ? ` ${names(x.phones)} ${many(x.phones) ? 'stay' : 'stays'} connected with it.` : '');
   const one = (x, kind, sub) => (S.unplug === x.id
-    ? row(`Disconnect ${esc(x.name)}?`, kind === 'device' ? `It can’t open this Pylon again until you add it with a new ${x.phone ? 'QR code' : 'code or link'}.` : 'This Mac can’t open its Pylon again until you type a new code or open a new link.', btn('Cancel', 'dev-keep', {}, 'small quiet') + btn('Disconnect', 'dev-off', { id: x.id, kind }, 'small danger'))
+    ? row(`Disconnect ${esc(x.name)}?`, kind === 'device' ? `It can’t open this Pylon again until you add it with a new ${x.phone ? 'QR code' : 'code or link'}.${x.phones ? ` It brought ${names(x.phones)}.` : ''}` : `This Mac can’t open its Pylon again until you type a new code or open a new link.${stays(x)}`, btn('Cancel', 'dev-keep', {}, 'small quiet')
+      + (kind === 'device' && x.phones ? btn(`Keep ${many(x.phones) ? 'the phones' : 'the phone'}`, 'dev-off', { id: x.id, kind }, 'small') + btn(`Disconnect ${many(x.phones) ? 'all' : 'both'}`, 'dev-off', { id: x.id, kind, phones: true }, 'small danger') : btn('Disconnect', 'dev-off', { id: x.id, kind }, 'small danger')))
     : `<div class="row dev">${x.phone ? PHONE : LAPTOP}<div class="l"><div class="t">${esc(x.name)}</div><div class="d">${sub}</div></div><div class="r">${btn('Disconnect', 'dev-ask', { id: x.id }, 'small quiet')}</div></div>`);
-  h += '<div class="group">' + D.devices.map((x) => one(x, 'device', x.now ? 'Using this Pylon now' : lastUsed(x.last))).join('')
-    + D.homes.map((x) => one(x, 'home', `Its Pylon opens here. ${lastUsed(x.last)}`)).join('')
+  // A Pylon in the cloud that was brought back knows its devices as they were then.
+  const when = (t) => { const d = new Date(t); return `${d.toLocaleDateString([], { day: 'numeric', month: 'long', ...(d.getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) })} at ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`; };
+  h += '<div class="group">' + (D.back ? row(`Brought back from the backup of ${when(D.back)}`, 'A device you disconnected after that may be here again.', btn('OK', 'dev-back', {}, 'small')) : '')
+    + D.devices.map((x) => one(x, 'device', x.now ? 'Using this Pylon now' : lastUsed(x.last))).join('')
+    + D.homes.map((x) => one(x, 'home', `Its Pylon opens here. ${lastUsed(x.last)}${x.out ? `<br>${names(x.out)} ${many(x.out) ? 'are' : 'is'} disconnected there once it’s on.` : ''}`)).join('')
     + row(D.on ? `Use ${esc(D.mac)}’s Pylon on your phone` : 'Use on your phone', '', btn('Show QR code', 'dev-phone', {}, 'small'))
     + row(D.on ? `Use ${esc(D.mac)}’s Pylon on another Mac` : 'Use on another Mac', 'Or <a href="#" data-act="dev-type">type a code</a> from one', btn('Show code', 'dev-code', {}, 'small'))
     + '</div>';
@@ -402,7 +408,8 @@ document.addEventListener('click', async (e) => {
   e.preventDefault();
   const a = b.dataset.act;
   if (a === 'dev-code' || a === 'dev-phone' || a === 'dev-type') call('devices-open', a.slice(4));
-  else if (a === 'dev-off') { S.unplug = ''; await call(b.dataset.kind === 'home' ? 'devices-forget' : 'devices-disconnect', b.dataset.id); loadDevices(); }
+  else if (a === 'dev-back') { await call('devices-back-seen'); loadDevices(); }
+  else if (a === 'dev-off') { S.unplug = ''; await call(b.dataset.kind === 'home' ? 'devices-forget' : 'devices-disconnect', b.dataset.phones ? { id: b.dataset.id, phones: true } : b.dataset.id); loadDevices(); }
   else { S.unplug = a === 'dev-ask' ? b.dataset.id : ''; renderDevices(); }
 });
 document.addEventListener('focusout', async (e) => {
@@ -696,6 +703,7 @@ document.addEventListener('click', async (e) => {
     case 'vault-copy': if (await call('vault-copy', { id: d.id, field: d.field })) toast('Copied. Clears in a minute.'); break;
     case 'share-paste': await call('share-paste', {}); break;
     case 'you-do': await youDo(d.what); break;
+    case 'cloud-do': await cloudDo(d.what, d); break;
     case 'acct-do': await acctDo(d.what, d); break;
     case 'setup-install': b.disabled = true; { const r = await call('setup-install', d.runs ? { id: d.id, runs: d.runs } : d.id); if (r && !r.ok && r.message) toast(r.message); } break;
     case 'setup-all': b.disabled = true; await call('setup-install-all'); break;
@@ -817,6 +825,7 @@ api.on('settings', (v) => { took(v); api.invoke('prefs').then(prefs); });
 api.on('google-id', () => loadYou().catch(() => {}));
 api.on('account', () => loadAcct().catch(() => {}));
 addEventListener('focus', () => { if (A.v.signedIn && !WELCOME) acctMore().catch(() => {}); }); // (back from the browser, where its ways and Macs change)
+api.on('cloud-mine', () => { if (!WELCOME) loadCloud().catch(() => {}); });
 api.on('usage', () => loadUsage().catch(() => {}));
 api.on('status', (st) => { if (st) { S.status = st; renderAgents(); renderCli(); if (S.setup) renderSetup(); } });
 api.on('ai-usage', (o) => { usedN++; if (!WELCOME) tookUsed(o); });
@@ -855,7 +864,7 @@ $('devFold').addEventListener('toggle', () => { $('devNote').hidden = $('devFold
   S.kinds = g.kinds; S.server = g.server;
   prefs(await call('prefs'));
   took(g.settings); loadYou().catch(() => {}); loadAcct().catch(() => {}); loadUsage().catch(() => {});
-  if (!WELCOME) loadLogin().catch(() => {});
+  if (!WELCOME) { loadLogin().catch(() => {}); loadCloud().catch(() => {}); }
   // Its window at once, not after the AIs are looked at (seconds); not again on a reload.
   if (location.hash === '#usage') { history.replaceState(null, '', '#privacy'); usageSee().catch(() => {}); }
   if (!WELCOME) { S.about = await call('about'); renderAbout(); loadWs(); loadVault(); loadMemos(); loadCli(); loadPrivacy(); }

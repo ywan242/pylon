@@ -8,6 +8,7 @@ conversations and cards, and sends what the person writes and answers. Drawn in 
 | `phone/app.js` | The app: first time, Home, a conversation, its cards (several over one box: `ui/pages/deck.js`, how they move: `ui/pages/cardmove.js`; the row at work: `ui/pages/rowmove.js`; a message sent while it writes: `ui/pages/sentmove.js`; a suggested command: `ui/pages/runcard.js`; messages between agents and what's attached: `ui/pages/family.js`; as on the Mac), the message box |
 | `phone/saying.js` | An answer as it's being written: a paragraph at a time, and following at the end (`glider` in `ui/pages/words.js`) |
 | `phone/fold.js` | A turn's work in one line, opened and folded, and its newest words in their one place (`ui/pages/place.js`, the Mac's too); what's opened near the end comes into view (`ui/pages/openview.js`, the Mac's too) |
+| `phone/pylons.js`, `phone/cloud.js` | Which of the user's Pylons is on screen, and the pages of Pylon Cloud (docs/PHONE-PYLONS.md) |
 | `phone/waits.js` | What's written while the Mac is off, put on the relay (docs/DEVICES.md, “Away and back”) |
 | `phone/kept.js` | The list and the last conversations, kept to read while the Mac is off |
 | `phone/node.js`, `shim-*.js`, `globals.js` | What `src/link.js` needs of Node, for a browser |
@@ -52,7 +53,7 @@ A message has a number of its own (`mid`). One cut off half way is sent again wi
 path. A design comes an artboard at a time and a PDF a page at a time, as pictures drawn on the Mac. An artboard that
 moves (`playing`) also comes as its page, which plays over the picture in `relay/phone/board.html`: no scripts, no
 network, no way back to the app. A note comes as
-HTML made of its Markdown alone; a sheet as the text its cells show, 400 rows at a time. Any other file comes
+HTML made of its Markdown alone, its pictures and files each asked for by its line there (`in`, docs/NOTES.md); a sheet as the text its cells show, 400 rows at a time. Any other file comes
 in pieces (`bytes`) and the phone opens it itself. A link to an artboard works if it's in that message's words.
 
 A sound plays in the conversation (`ui/pages/sounds.js`, the Mac's too): `sound` gives its length and shape (60

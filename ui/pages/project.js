@@ -36,7 +36,7 @@ function openRow(v, o) {
 function madeSection(l) {
   if (l.length < 2) {
     const v = l.length ? l[0].versions : [];
-    return section('', l.length ? 'Versions' : 'Products', v.length, '', rowsOr(v.map((x, i) => openRow(x, { icon: true, dark: !i, name: x.name, about: x.about || (v.length === 1 ? l[0].what : ''), day: dayOf(x.at) })), 'Nothing to open yet.'));
+    return section('', l.length && !hasOnline() ? 'Versions' : 'Products', v.length, '', rowsOr(v.map((x, i) => openRow(x, { icon: true, dark: !i, name: x.name, about: x.about || (v.length === 1 ? l[0].what : ''), day: dayOf(x.at) })), 'Nothing to open yet.'));
   }
   return section('', 'Products', l.length, '', rowsOr(l.map((x) => {
     const [v, ...rest] = x.versions, on = P.more.has(x.name), n = rest.length;
@@ -87,7 +87,8 @@ function draw() {
   const up = d.rel ? `<div><button class="pjup" data-folder="${esc(d.rel.split('/').slice(0, -1).join('/'))}">Resources</button> <span style="color:var(--text-faint)">/ ${esc(d.rel.split('/').join(' / '))}</span></div>` : '';
   const lost = d.missing ? `<p class="pjnone">Its folder isn’t where it was: ${esc(d.missing)}. It may have been renamed or moved. Put it back, with its name, and everything is here again.</p>` : '';
   const at = document.scrollingElement.scrollTop, focus = document.activeElement && document.activeElement.dataset ? { ...document.activeElement.dataset } : {};
-  $('app').innerHTML = `<header class="ui-page-head hhead"><h1>${esc(d.name)}</h1></header><div class="pjbody">`
+  $('app').innerHTML = `<header class="ui-page-head hhead"><h1>${esc(d.name)}</h1>${onlineHead()}</header><div class="pjbody">`
+    + onlineSections()
     + (d.products ? madeSection(d.products) : '')
     + jobsSection()
     + section('pjres', 'Resources', d.items.length, d.missing ? '' : button('add', 'Add files'), lost || up + rowsOr(files, d.rel ? 'Nothing in this folder.' : 'No files yet. Drop them here, or add them.'))
@@ -161,7 +162,7 @@ document.addEventListener('click', async (e) => {
     }
     if ((b = q('[data-unlink]'))) { b.disabled = true; await call('project-share', { id: ID, what: 'link', key: b.dataset.unlink }); await load(); return; }
     if ((b = q('[data-guest]'))) { await panel(b.dataset.guest); return; }
-    if (await jobClick(e)) return;
+    if (await jobClick(e) || await onlineClick(e)) return;
     if (q('[data-all]')) { P.all = true; draw(); return; }
     if ((b = q('[data-version]'))) { P.open = P.open === b.dataset.version ? '' : b.dataset.version; draw(); return; }
     if ((b = q('[data-folder]'))) { P.rel = b.dataset.folder; await load(); return; }
@@ -233,7 +234,8 @@ document.addEventListener('drop', async (e) => {
 });
 
 const later = settle(load, 150, true); // (its files may have changed in the Finder)
-api.on('project', (id) => { if (!id || id === ID) later(); });
-api.on('tasks', () => { later(); jobsLater(); }); // (jobs: an agent that's paused, or no longer)
+api.on('project', (id) => { if (!id || id === ID) { later(); onlineLater(); } });
+api.on('account', () => onlineLater());
+api.on('tasks', () => { later(); jobsLater(); if (hasOnline()) onlineLater(); }); // (jobs: an agent that's paused, or no longer)
 window.addEventListener('focus', () => later()); // renamed or changed in the Finder meanwhile
-const first = load(); loadJobs(); jobAsked();
+const first = load(); loadJobs(); loadOnline(); jobAsked();

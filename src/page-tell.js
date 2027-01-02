@@ -37,7 +37,7 @@ function look(t) {
     soon.delete(t);
     const on = seen(t);
     if (on) give(t);
-    if (told.get(t) === on || !t.isInternal() || t.wc.isDestroyed()) return;
+    if (told.get(t) === on || t.wc.isDestroyed() || !t.isInternal()) return;
     told.set(t, on);
     out(t, 'seen', on);
   });

@@ -21,7 +21,7 @@ const CMD_RE = /^[a-z][a-z0-9-]{1,23}$/;
 const ARG_TYPES = ['text', 'number', 'boolean', 'date', 'list', 'json', 'file'];
 const DOES = ['read', 'change', 'danger'];
 const KINDS = ['web', 'api', 'ssh'];
-const NEEDS = ['wasm', 'workers', 'webgpu', 'net', 'audio', 'pointer-lock', 'fullscreen', 'gamepad', 'keys', 'commands', 'web', 'ai', 'image'];
+const NEEDS = ['wasm', 'workers', 'webgpu', 'net', 'audio', 'pointer-lock', 'fullscreen', 'gamepad', 'keys', 'commands', 'web', 'ai', 'image', 'seller'];
 const MAX_ITEMS = 20 * 1024 * 1024;
 // The version of what Pylon gives apps (app.json, ctx, the page's pylon object). A shared app made
 // with a newer one asks for a newer Pylon.

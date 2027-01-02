@@ -12,6 +12,7 @@ const { summary } = require('./notes');
 const { Designs } = require('./designs');
 const { Book, load, textRows } = require('./sheets');
 const K = require('./kinds');
+const NF = require('./note-files');
 
 const MOST = 10, COPY_MAX = 50 * 1024 * 1024;
 const WORDS = K.KINDS.map((k) => k.kind).join('|');
@@ -76,8 +77,10 @@ function things(o) {
         fs.writeFileSync(to, fs.readFileSync(fd));
       } finally { fs.closeSync(fd); }
     };
+    // A note's pictures and files, beside it as they are there; what there's no room for is left out.
+    const beside = (S, item, to) => { for (const [link, y] of S.held(item)) { const l = NF.own(link), at = l && path.join(path.dirname(to), l); if (!y.file || !l || y.size > NF.SEND || total + y.size > COPY_MAX || fs.existsSync(at)) continue; fs.mkdirSync(path.dirname(at), { recursive: true }); copy(path.join(S.dir, path.dirname(item), l), at); } };
     if (k.kind === 'event') { const e = S.get(x.item) || {}, to = path.join(dir, name + '.md'); fs.writeFileSync(to, `# ${x.title}\n\n${e.start || x.item}${e.end ? ` to ${e.end}` : ''}${e.repeat ? `, every ${e.repeat}` : ''}\n${e.notes ? `\n${e.notes}\n` : ''}`); return to; }
-    if (['note', 'sheet', 'doc'].includes(k.kind)) { const to = path.join(dir, name.replace(new RegExp(path.extname(x.file).replace('.', '\\.') + '$', 'i'), '') + path.extname(x.file)); copy(x.file, to); return to; }
+    if (['note', 'sheet', 'doc'].includes(k.kind)) { const to = path.join(dir, name.replace(new RegExp(path.extname(x.file).replace('.', '\\.') + '$', 'i'), '') + path.extname(x.file)); copy(x.file, to); if (k.kind === 'note') beside(S, x.item, to); return to; }
     // A folder of its own, as it is: not its earlier versions, nor what was said about it, nor a video's recordings.
     const to = path.join(dir, name);
     fs.mkdirSync(to);
@@ -166,7 +169,7 @@ function things(o) {
     if (!from || fs.existsSync(to)) return false;
     fs.mkdirSync(path.dirname(to), { recursive: true });
     fs.renameSync(from, to);
-    S.emit('change', t.kind === 'note' ? t.item : { item: t.item, by: 'You', what: 'created' });
+    if (t.kind === 'note') S.back(t.item); else S.emit('change', { item: t.item, by: 'You', what: 'created' });
     return true;
   }
   return { all, find, named, ready, snap, now, restore, keep, kept, pic: (id, big) => { const f = kept(id, big); return f ? `data:image/${f.endsWith('.png') ? 'png' : 'jpeg'};base64,` + fs.readFileSync(f).toString('base64') : ''; }, store };

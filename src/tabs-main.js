@@ -49,7 +49,7 @@ function pagesHere(channel, data) {
   const seat = usedThere();
   if (seat && seat.agent && ['login', 'status'].includes(channel)) data = FAR.veil(data);
   if (seat) seat.out('pages', { ch: channel, d: require('./link').pack(data) });
-  for (const t of tabs.all()) if (t.isInternal() && !t.wc.isDestroyed() && !(seat && devices.home.asleep(t.wc))) {
+  for (const t of tabs.all()) if (!t.wc.isDestroyed() && t.isInternal() && !(seat && devices.home.asleep(t.wc))) {
     if ((channel === 'tasks' || channel === 'pyl') && isTask(t) && tabs.active !== t && !t.away) tellLater(t);
     else TELL.tell(t, channel, channel !== 'pyl' || PYL_PAGES.has(kindOf(t)) ? data : null);
   }
@@ -84,13 +84,13 @@ function connOfTab(t) {
 // Every tab belongs to a source: a connection, Home, Settings, Tasks, or 'loose' (pages of no
 // connection). The left panel picks the source and the strip shows only its tabs, the source's own
 // page pinned first. Tasks belong to no connection: a task's page is the only tab while it's open.
-const PINNED = new Set(['home', 'project', 'connection', 'settings', 'notes', 'calendar', 'files', 'sheets', 'designs', 'dashboards', 'videos', 'cards']);
+const PINNED = new Set(['home', 'project', 'connection', 'settings', 'notes', 'calendar', 'files', 'sheets', 'designs', 'dashboards', 'videos', 'cards', 'cloud']);
 const pinned = (t) => PINNED.has(kindOf(t)) || isTask(t);
 function srcOf(t) {
   if (!t) return 'home';
   const k = kindOf(t);
   if (k === 'home') return param(t, 'view') === 'apps' ? 'allapps' : param(t, 'view') === 'needs' ? 'needs' : 'allconns'; // Needs you, All apps and Connections are views of Home
-  if (k === 'settings' || k === 'look') return 'settings';
+  if (k === 'settings' || k === 'look' || k === 'cloud') return 'settings';
   if (k === 'project' || (k === 'file' && param(t, 'pj'))) return 'project:' + param(t, k === 'file' ? 'pj' : 'id'); // and a file of its Resources
   if (k === 'app') return 'app:' + (apps ? apps.hostOf(t.wc.getURL() || t.wanted || '') : '');
   if (k === 'task') { const c = connOfTab(t); return c ? c.id : 'tasks'; }

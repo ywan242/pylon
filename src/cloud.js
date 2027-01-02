@@ -51,7 +51,8 @@ class Cloud {
     const { service } = this.base(which), me = this.account.in();
     const number = () => `o_${crypto.randomBytes(15).toString('base64url')}`, of = (x) => sha(JSON.stringify([me.iss, me.sub, service, x]));
     const files = path === 'new' && content.choices && content.choices.files, as = (x) => (files ? { ...content, choices: { ...content.choices, files: x } } : content);
-    const k = me && path === 'new' ? sha(JSON.stringify([me.iss, me.sub, service, path, as(this.sums.get(files) || files)])) : '';
+    const inIt = (f) => (f && typeof f === 'object' ? Object.fromEntries(Object.entries(f).map(([part, x]) => [part, inIt(x)])) : this.sums.get(f) || f); // (a project has files for each part)
+    const k = me && path === 'new' ? sha(JSON.stringify([me.iss, me.sub, service, path, as(inIt(files))])) : '';
     if (k && !this.orders[k]) { this.orders[k] = { order: number(), at: Date.now(), of: of(content.name), ...(files && { files }) }; this.save(); }
     const mine = this.orders[k];
     // (Removed, a thing by that name is a new one.)
@@ -75,12 +76,15 @@ class Cloud {
   async buy(path, content, more) {
     try { return await this.change('cloud', path, content, more); } catch (e) {
       if (e.word !== 'no_payer') throw e;
-      const w = this.account.where(), asked = place(e.needs && e.needs.payment);
-      if (!w || asked !== w.payment) throw new Refused('no_payer', `The cloud wants to be paid through ${asked || 'another service'}, which isn’t the one Pylon uses. Nothing was ordered.`);
-      const { note } = await this.change('payment', 'payers', { service: w.cloud }, more);
-      await this.change('cloud', 'payer', { note }, more);
+      await this.payer(e.needs && e.needs.payment, more);
       return this.change('cloud', path, content, more);
     }
+  }
+  async payer(payment, more) {
+    const w = this.account.where(), asked = place(payment);
+    if (!w || asked !== w.payment) throw new Refused('no_payer', `The cloud wants to be paid through ${asked || 'another service'}, which isn’t the one Pylon uses. Nothing was ordered.`);
+    const { note } = await this.change('payment', 'payers', { service: w.cloud }, more);
+    await this.change('cloud', 'payer', { note }, more);
   }
   // A file for a new thing (a website's .tar.gz) → its number for the order.
   async upload(body, agent, { signal } = {}) {

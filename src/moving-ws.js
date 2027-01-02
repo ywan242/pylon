@@ -11,7 +11,7 @@ const path = require('path');
 const KEEP = require('./keep');
 
 const THINGS = 'things';
-const TRIES = 3, SURE = /^There may be keys/; // (that one only the user can change)
+const TRIES = 3, SURE = /^There may be keys/m; // (that one only the user can change)
 class Wants {
   constructor(dir, o) { this.o = o; this.pace = o.pace || 5000; this.file = path.join(dir, 'workspaces.json'); this.l = KEEP.readJson(this.file, [], KEEP.isList); this.timer = null; this.at = null; }
   save(w) { KEEP.writeJson(this.file, this.l.slice(-100), { mode: 0o600 }); this.o.changed(w.home); }
@@ -29,7 +29,13 @@ class Wants {
     this.soon(0);
     return w;
   }
-  stop(home, names) { for (const w of this.of(home)) if (w.state === 'on' && (!names || names.includes(w.name))) this.end(w, 'off', 'Stopped.'); }
+  // (named, also one that's over without all of it gone: it isn't to be tried again)
+  stop(home, names) {
+    for (const w of this.of(home)) {
+      if (names && !names.includes(w.name)) continue;
+      if (w.state === 'on') this.end(w, 'off', 'Stopped.'); else if (names && w.state === 'off') { w.err = 'Stopped.'; this.save(w); }
+    }
+  }
   end(w, state, err) { Object.assign(w, { state, over: Date.now(), waits: [], err: err || '' }); this.save(w); this.o.over(w); }
   again() {
     // (one that was over, or begun, just before this Pylon ended)
@@ -80,6 +86,7 @@ class Wants {
       const r = t.report || {}, add = (to, l, same) => { for (const x of l || []) if (!to.some((y) => same(x, y))) to.push(x); };
       add(w.missing, (r.missing || []).map((c) => ({ name: c.name, kind: c.kind, host: c.host || '' })), (x, y) => x.name === y.name && x.host === y.host);
       add(w.left, (r.left || []).filter((x) => x.why === 'key').map((x) => `${x.in}/${x.p}`), (x, y) => x === y);
+      add(w.unread = w.unread || [], (r.left || []).filter((x) => x.why === 'unread').map((x) => `${x.in}/${x.p}`), (x, y) => x === y);
       add(w.stays = w.stays || [], r.stays, (x, y) => x === y);
       add(w.beside = w.beside || [], (r.beside || []).map((x) => x.to), (x, y) => x === y);
       add(w.hooks = w.hooks || [], (r.hooks || []).map((h) => `${h.agent}: ${h.name}`), (x, y) => x === y);
@@ -95,10 +102,10 @@ class Wants {
   // An agent that's at work, or was: archived ones aren't counted with them.
   counts(w, id) { return id[0] === 't' && !(w.off || []).includes(id); }
   // For a page. archived: how many of those went. things: what its apps keep is on its way. stays: what doesn't go, in words. beside: changed in both places, so
-  // it's there twice. waits: still at work. missing: not signed in there. left: files that may hold keys, left behind.
+  // it's there twice. waits: still at work. missing: not signed in there. left: files that may hold keys, left behind. unread: those that couldn't be read.
   say(home) {
-    return this.of(home).map((w) => ({ ws: w.ws, name: w.name, dir: w.dir, done: w.gone.filter((id) => this.counts(w, id)).length, total: w.total, archived: (w.off || []).length, now: w.trip ? w.names : [], things: !!w.trip && w.unit === THINGS, trip: w.trip, waits: w.waits, state: w.state, err: w.err || '', missing: w.missing, left: w.left, hooks: w.hooks || [], stays: w.stays || [], beside: w.beside || [] }));
+    return this.of(home).map((w) => ({ ws: w.ws, name: w.name, dir: w.dir, began: w.began, done: w.gone.filter((id) => this.counts(w, id)).length, total: w.total, archived: (w.off || []).length, now: w.trip ? w.names : [], things: !!w.trip && w.unit === THINGS, trip: w.trip, waits: w.waits, state: w.state, err: w.err || '', missing: w.missing, left: w.left, unread: w.unread || [], hooks: w.hooks || [], stays: w.stays || [], beside: w.beside || [] }));
   }
 }
 
-module.exports = { Wants };
+module.exports = { Wants, SURE };

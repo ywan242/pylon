@@ -283,9 +283,9 @@ class Side {
         if (now) { plan[k] = F.plan(now, p.files, base, p.left, r.peer.name, { split: this.splitOf(k, r.peer) }); split[k] = F.split(plan[k], now, p.files, this.toldOf(k, r.peer)); }
         if (!r.to[k]) continue;
         const all = new Set([...Object.keys(p.files), ...Object.keys(base)]), git = [...all].some((f) => /(^|\/)\.git\//.test(f)), own = this.host.looks(k), fold = F.folds(r.to[k]);
-        const only = (l) => F.list(r.to[k], { only: l }), had = own && (await own.list(r.to[k])).files;
+        const may = (f) => all.has(f), only = (l) => F.list(r.to[k], { only: l, may }), had = own && (await own.list(r.to[k])).files;
         // (also what's here under a name that came, though a look at the folder leaves it out: built, say, or with a key in it)
-        const here = own ? Object.assign({}, (await only([...all].filter((f) => !had[f]))).files, had) : (await (git ? F.list(r.to[k], { all: true }) : only([...all]))).files;
+        const here = own ? Object.assign({}, (await only([...all].filter((f) => !had[f]))).files, had) : (await (git ? F.list(r.to[k], { all: true, may }) : only([...all]))).files;
         plan[k] = F.plan(here, p.files, base, p.left, r.peer.name, Object.assign({ fold }, own ? { unit: own.unit, loose: own.loose, main: own.main, split: this.splitOf(k, r.peer) } : {}));
         if (own) split[k] = F.split(plan[k], here, p.files, this.toldOf(k, r.peer), own.unit);
       }
@@ -372,6 +372,14 @@ class Trips {
   stop(id) { const t = this.get(id); if (!t || t.state !== 'on') return null; t.stop = true; this.save(); this.go(t); return t; }
   // Without the other side's word, which can't be had: the agents here work again (moving-main.js, wake: their number says who's right).
   giveUp(id) { const t = this.get(id); if (t && t.state === 'on') { Object.assign(t, { state: 'off', step: 'off', over: Date.now(), given: true }); this.save(); this.o.over(t); } }
+  // That Pylon was removed, so it's waited for no more: what was on its way there or back ends, and the agents that rested for it work here again.
+  forget(peer) {
+    for (const t of this.open().filter((x) => x.peer.id === peer)) {
+      const r = this.side.get(t.id);
+      this.giveUp(t.id);
+      if (r && r.side === 'take') this.side.drop(t.id); else if (r && r.state !== 'gone') this.side.keep(t.id);
+    }
+  }
   async run(t) {
     const here = { id: 'here', name: this.o.name() };
     const near = (a) => (a.op === 'read' ? this.side.read(t.id, a.l) : a.op === 'put' ? this.side.put(t.id, a.l, a.b) : a.op === 'give' ? this.side.give(t.id, a.what, t.peer) : a.op === 'offer' ? this.side.offer(t.id, a.head, t.peer) : a.op === 'gone' ? this.side.gone(t.id, a.split) : this.side[a.op](t.id));

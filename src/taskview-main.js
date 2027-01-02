@@ -4,6 +4,7 @@ const { startAt } = require('../ui/pages/steps.js');
 const { aheadOf } = require('../ui/pages/turns.js');
 const KN = require('./kinds');
 const SCR = require('./screens');
+const NP = require('./note-page');
 const { hostOf } = require('./vault');
 const path = require('path');
 const ORDER = require('./order');
@@ -138,7 +139,7 @@ function taskUses(task, since) {
 // The pages a task works in, to show beside its conversation: a website's tab, an SSH host's
 // terminal when one is open. In the order it first used them; `focus` is the one it used last.
 // What a page's bar in the panel may show (docs/PANEL.md): plain words and a fixed set of icons, no markup.
-const FRAME_ICONS = ['back', 'fwd', 'plus', 'search', 'history', 'more', 'reload', 'finder', 'today', 'pin', 'comment'];
+const FRAME_ICONS = ['back', 'fwd', 'plus', 'search', 'history', 'more', 'reload', 'finder', 'today', 'pin', 'comment', 'clip'];
 function cleanFrame(a) {
   if (!a || typeof a !== 'object') return null;
   const str = (v, n) => (typeof v === 'string' ? v.slice(0, n || 120) : '');
@@ -210,7 +211,7 @@ function taskGet(task, a, t) {
     pay: waitShown(payWaits, task) ? (({ id, fields, title, detail, note, left }) => ({ id, fields, title, detail, note, left }))(waitShown(payWaits, task)) : null,
     ran: ((of) => Object.fromEntries(Object.entries(runsNow(task)).map(([k, v]) => [k, { ...of(v), was: (v.was || []).map(of) }])))((v) => ({ state: v.state, code: v.code, stopped: v.stopped, asks: !!v.ask, at: v.at, ms: v.ms, said: v.said })),
     ...(task.assistant ? { assist: assistantView(task) } : {}), first: firstOf(task), ...stepUses(task, (i) => i >= some.from || old.has(i)), thingNow: thingsNow(task), comments: commentsOfTask(task), thingIcons: thingIcons(), hookCount: task.kind === 'agent' ? bundle(wsOfTask(task)).hooks.list('agent:' + task.id).length : 0, files: ((l) => l.concat(shownFiles(task).filter((f) => !l.some((x) => x.name === f.name))))(taskFiles(task)), changes: changesOfTask(task).concat(asksOfTask(task)).sort((x, y) => x.at - y.at),
-    signin: (task.status === 'needs' || atRest(task)) && signWaits.get(task.id) ? (({ title, detail, watching, buttons, plain, noPage }) => ({ title, detail, watching, plain: !!plain, noPage: !!noPage, buttons: buttons.map((b) => ({ id: b.id, label: b.label, primary: !!b.primary })) }))(signWaits.get(task.id).card) : null,
+    signin: (task.status === 'needs' || atRest(task)) && signWaits.get(task.id) ? (({ title, detail, rows, watching, buttons, plain, noPage }) => ({ title, detail, rows, watching, plain: !!plain, noPage: !!noPage, buttons: buttons.map((b) => ({ id: b.id, label: b.label, primary: !!b.primary })) }))(signWaits.get(task.id).card) : null,
     pages, earlier, hands, fresh: paneFresh(task, pages, earlier), focus, usedAt, away: pages.filter((p) => awayWins.has(p.tab)).map((p) => p.tab), paneTab: pane && pane.owner === t.id ? pane.tab : '', paneOpen: pane && pane.owner === t.id ? pane.open : null,
     waitingOn: on ? Object.assign({ id: on.id, name: on.name, kind: on.kind }, look(on)) : null,
     ai: task.there ? null : aiView().find((v) => v.agent === aiKey(task)) || null, paused: aiPaused(task) }, task.there ? thereView(task) : Object.assign({ guests: guestsWith(task) }, forThem(task)));
@@ -334,7 +335,7 @@ function taskPages(task, o) {
     named('sheet', (q) => TB.sheets.resolve(q, pylon.taskDir(task.id)), seen, at);
     for (const x of tabs.all()) if (!x.wc.isDestroyed() && kindOf(x) === 'file' && x.taskOf === task.id && param(x, 'sheet') && sameWs(x, tw) && !seen.includes(param(x, 'sheet'))) seen.push(param(x, 'sheet'));
     for (const p of mineOf('sheet')) if (!seen.includes(p) && TB.sheets.resolve(p, pylon.taskDir(task.id))) seen.push(p);
-    for (const p of seen) add('sheet:' + p, at[p], sheetTab(p, tw), mine(sheetUrl(p, tw)), Object.assign({ kind: 'sheet', conn: '', name: path.basename(p).replace(/\.(xlsx|csv|tsv)$/i, ''), title: path.basename(p) }, sc ? look(sc) : {}));
+    for (const p of seen) add('sheet:' + p, at[p], sheetTab(p, tw), mine(sheetUrl(p, tw)), Object.assign({ kind: 'sheet', conn: '', name: NP.bare(p).replace(/\.(xlsx|csv|tsv)$/i, ''), title: NP.bare(p) }, sc ? look(sc) : {}));
   }
   // Designs and videos it made or worked on, and dashboards it made tiles on.
   for (const [kind, S, url, tabFor, c] of [['design', TB.designs, designUrl, designTab, TB.designs && designsConn()], ['dashboard', TB.dashboards, dashUrl, dashTab, TB.dashboards && dashboardsConn()], ['video', TB.videos, videoUrl, videoTab, TB.videos && videosConn()]]) {

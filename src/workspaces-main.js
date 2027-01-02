@@ -254,6 +254,7 @@ function openBundle(w) {
   B.notes = new Notes(path.join(dir, 'Notes'));
   B.notes.on('change', (rel) => { if (open()) sendPages('notes', { rel }); if (here()) pushState(); if (shareNow()) shareNow().changed('notes', B.id, rel, shareBy(B.notes.info(rel).by)); });
   B.notes.lockOf = (rel) => (shareNow() ? shareNow().lockOf('notes', B.id, rel) : '');
+  B.notes.shareOf = (rel) => (shareNow() ? shareNow().notesFiles(B.id, rel) : null);
   // Hooks: an agent's own "when this happens, or at this time, tell me …" (hooks.js); what sets them
   // off comes from apps, connections and agents (Notes' notes, a watch's new mail, a website signing
   // out, an agent finishing), and what they do is a message into the agent's conversation.
@@ -423,7 +424,7 @@ async function removeWs(id) {
 }
 function restoreWs(id) {
   const w = workspaces.restore(id);
-  for (const t of conns.tasks) if (t.archivedWith === id) conns.updateTask(t.id, { archived: 0, archivedWith: '' });
+  for (const t of conns.tasks) if (t.archivedWith === id && !t.away) conns.updateTask(t.id, { archived: 0, archivedWith: '' });
   bundle(w.id); // its apps and hooks again
   pushState();
   sendPages('ws', null);
