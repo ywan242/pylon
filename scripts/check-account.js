@@ -34,7 +34,7 @@ function world({ has = false, known = [] } = {}) {
   w.a = new Account({ file: path.join(dir, `${++n}.sealed`), safe: { isEncryptionAvailable: () => true, encryptString: (s) => Buffer.from(s), decryptString: (b) => b.toString() }, name: () => 'Mac', log: () => {}, open: async (u) => { w.opened.push(u); },
     where: () => ({ identity: AT }), patience: 50, icon: () => '<svg></svg>', tell: () => { w.steps.push(w.a.state().step); },
     fetch: async (url, o) => {
-      if (w.hang) return new Promise(() => {});
+      if (w.hang) { w.held = o.signal; return new Promise(() => {}); }
       if (!o.body || url.endsWith('/remove')) return say(200, { ways: [], pylons: [] });
       const f = Object.fromEntries(new URLSearchParams(o.body)), k = kind(f);
       w.asked.push(k); assert.ok(!('add' in f), 'an address is added by another one typed');
@@ -74,12 +74,14 @@ const link = async (w, word = WORD) => { assert.strictEqual(w.a.took(`pylon://si
   for (const [more, just] of [[{ account_made: true }, 'new'], [{}, 'again']]) {
     w = world(); w.more = more; await w.a.begin({ way: 'google' }); assert.ok(!w.opened[0].includes('add=')); w.code = 'g2'; await come(w, { code: 'g2' }); assert.strictEqual(w.a.state().just, just);
   }
-  for (const [f, q, why] of [[(x) => x.off.push('pass'), { code: 'g' }, 'couldn’t reach'], [() => {}, { code: 'g' }, 'wasn’t right'], [() => {}, { error: 'access_denied' }, 'Cancelled'], [() => {}, { error: 'not_open' }, 'aren’t open']]) {
+  for (const [f, q, why] of [[(x) => x.off.push('pass'), { code: 'g' }, 'couldn’t reach'], [() => {}, { code: 'g' }, 'too long'], [(x) => { x.code = 'g'; x.more = { id_token: 'no' }; }, { code: 'g' }, 'wasn’t right'], [() => {}, { error: 'access_denied' }, 'Cancelled'], [() => {}, { error: 'not_open' }, 'aren’t open']]) {
     w = world(); f(w); await w.a.begin({ way: 'google' }); html = await come(w, q); assert.ok(html.includes('Not signed in') && html.includes(why) && !html.includes('You’re'), why); assert.ok(!w.a.state().signedIn);
   }
   // Signing out: at once; with no answer from Identity too, and it's said that the account still lists this Mac.
   w = await began(); await w.a.code(RIGHT); let gone = await w.a.out(); assert.deepStrictEqual([gone.signedIn, gone.listed, gone.just], [false, false, '']);
-  w = await began(); await w.a.code(RIGHT); w.hang = true; gone = await w.a.out(); assert.deepStrictEqual([gone.signedIn, gone.listed], [false, true]);
+  // The pass was given, but its answer got lost: that code is used up, so it says to start again.
+  w = await began(); w.lost = ['pass']; await w.a.code(RIGHT); assert.deepStrictEqual(at(w), ['new', 'offline', false]); await w.a.makeNew(); assert.deepStrictEqual([w.a.state().signedIn, w.a.state().word], [false, 'over']);
+  w = await began(); await w.a.code(RIGHT); w.hang = true; gone = await w.a.out(); assert.deepStrictEqual([gone.signedIn, gone.listed, w.held.aborted], [false, true, true]); // (a late removal would take off the next sign-in)
 
   // Offline for a moment, at each step from the code on: the same again goes on, and no second mail is sent.
   for (const [how, k] of [['off', 'code'], ['lost', 'code'], ['off', 'new'], ['off', 'pass']]) {

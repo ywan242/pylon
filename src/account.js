@@ -343,7 +343,7 @@ class Account {
       const { data } = await this.send(w.identity, 'POST', '/token', { form: { grant_type: 'authorization_code', code, code_verifier: x.verifier, client_id: CLIENT, pylon_name: flat(this.o.name(), 60), resource: w.identity, ...(x.back && { redirect_uri: x.back }) } });
       if (this.now !== x) return 'cancelled';
       const it = this.says(data.id_token, x, w.identity);
-      how = 'wrong';
+      how = data.error === 'invalid_grant' ? 'over' : 'wrong'; // (used already, its answer lost on the way; or too old)
       if (it && typeof data.refresh_token === 'string' && typeof data.access_token === 'string') {
         how = 'unsaved';
         this.save(Object.assign({}, this.kept, { in: Object.assign(it, { renew: data.refresh_token, way: x.way || '' }) }));
@@ -396,13 +396,14 @@ class Account {
     this.o.log(how); this.o.tell();
   }
   // This Pylon goes off the account's list. Identity doesn't answer (soon): signed out here all the same → { listed: true }: it's on the list still.
+  // (The call is stopped then: got there late, it would take off who signed in again meanwhile, as the key is the same.)
   async out() {
     if (this.now) this.end('cancelled');
     const w = this.where(), i = this.in();
     let listed = false;
     if (i) {
-      let t; const late = new Promise((no, bad) => { t = setTimeout(() => bad(new Refused('down', 'It doesn’t answer now.', { down: true })), this.o.patience || 6000); });
-      try { await Promise.race([this.call(w.identity, 'POST', '/pylons/remove', { order: rand(12), jkt: this.key().jkt }), late]); } catch (e) { listed = e.word !== 'signed_out'; } finally { clearTimeout(t); }
+      let t; const stop = new AbortController(), late = new Promise((no, bad) => { t = setTimeout(() => { stop.abort(); bad(new Refused('down', 'It doesn’t answer now.', { down: true })); }, this.o.patience || 6000); });
+      try { await Promise.race([this.call(w.identity, 'POST', '/pylons/remove', { order: rand(12), jkt: this.key().jkt }, stop.signal), late]); } catch (e) { listed = e.word !== 'signed_out'; } finally { clearTimeout(t); }
     }
     if (this.kept.in) this.forget('signed out');
     return Object.assign(this.state(), { listed });
