@@ -19,6 +19,7 @@ const { findClaude } = require('./claude');
 const { findCodex } = require('./codex');
 const { KINDS } = require('./vault');
 const SHUT = require('./shut');
+const FAR = require('./signin-far');
 const crypto = require('crypto');
 const { VERSION } = require('./mcp');
 const CONVERT = require('./convert');
@@ -1063,9 +1064,9 @@ async function pageCommand(t, cmd, arg) {
       return true;
     }
     // Settings
-    case 'settings-get': return { settings: settings.all, kinds: KINDS };
+    case 'settings-get': return { server: FAR.on, settings: settings.all, kinds: KINDS };
     case 'settings-set': { if (['pylonProject', 'sharedWs', 'email', 'emailWas', 'emailHad', 'emailConn', 'emailHalf', 'emailKept', 'emailShut', 'emailOwn', 'emailThen', 'signUps'].includes(String(a.key).split('.')[0])) throw new Error('Not from a page.'); const r = settings.set(a.key, a.value); if (a.key === 'emailMail') { mailNow().mail(); pushState(); } if (a.key === 'agent') checkSetup(); if (a.key === 'keepAwake' && devices) devices.awake(); return r; }
-    case 'status': return agentStatus();
+    case 'status': { const st = await agentStatus(); return (usedThere() || {}).agent ? FAR.veil(st) : st; }
     // How much of each AI's plan is used (aiusage-main.js): what's known now; the event ai-usage has what's new.
     case 'ai-usage': return usageAsk();
     // Opens at login: as macOS has it. (Turned off in System Settings, only there it's turned on again: that opens.)
@@ -1089,7 +1090,7 @@ async function pageCommand(t, cmd, arg) {
     }
     case 'login-code': if (signIns[a.id]) signIns[a.id].code(a.code); return true;
     case 'login-cancel': if (signIns[a]) signIns[a].cancel(); return true;
-    case 'login-tab': { const at = signInTabs[a]; if (at && at.url) shell.openExternal(at.url).catch(() => {}); return true; }
+    case 'login-tab': { const at = signInTabs[a]; if (at && at.url) { const { type } = signIns[a].now() || {}; if (type) clipboard.writeText(type); shell.openExternal(at.url).catch(() => {}); } return true; }
     case 'token-new': {
       conf.token = crypto.randomBytes(24).toString('hex');
       writeJson('connect.json', conf);

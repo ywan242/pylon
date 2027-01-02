@@ -7,6 +7,7 @@ const { inWs } = require('./connections');
 const { app } = require('electron');
 const SHELF = require('./shelf');
 const SCR = require('./screens');
+const FAR = require('./signin-far');
 // Handed in (main.js, give):
 //   agents-main: agentsLive agentAdd
 //   ai-main: agentStatus
@@ -116,7 +117,8 @@ function ensureAssistant() {
 let welcoming = false;
 const inWelcome = () => welcoming;
 const setWelcoming = (v) => { welcoming = v; };
-const welcomeDue = () => !settings.get('welcomed') && !settings.get('assistantMade') && !conns.tasks.some((t) => t.kind === 'agent');
+// (On a server Assistant is there before it, for who has only a phone: Welcome goes on until someone has written to it.)
+const welcomeDue = () => !settings.get('welcomed') && (FAR.on || !settings.get('assistantMade')) && !conns.tasks.some((t) => t.kind === 'agent' && !(FAR.on && t.assistant && !(t.steps || []).length));
 const WELCOME_URL = 'browser://settings/?welcome=1';
 // By where it is or, not loaded yet (a tab brought back at start), where it's going.
 const welcomeTab = () => tabs.all().find((t) => !t.wc.isDestroyed() && /^browser:\/\/settings\/\?welcome=1/.test(t.wc.getURL() || t.wanted || ''));

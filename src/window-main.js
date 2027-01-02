@@ -450,7 +450,7 @@ app.on('before-quit', (e) => {
   }
   if (conns) try { conns.closeTasks(); } catch (e) { console.error('Saving tasks:', e.message); }
   USE.save();
-  for (const s of Object.values(signIns)) s.cancel();
+  for (const s of Object.values(signIns)) s.quit();
   if (guests) guests.quit();
   if (visits) visits.quit();
   if (productsNow()) productsNow().stopAll();

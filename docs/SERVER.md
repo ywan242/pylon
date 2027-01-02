@@ -16,6 +16,11 @@ gives it out on Linux, so its callers don't know the difference.
 - The agent has its own list of processes: `/proc/<n>/root` of one outside leads round every mount.
 - Sockets are ways out (`OUT`): the screen, systemd, D-Bus, Docker. All closed, for Claude Code's commands too
   (`forClaude`): on Linux it lets commands open every socket or none, and pyl needs Pylon's.
+- What the AIs are signed in with is a file here (`SIGNED`; SERVER-SIGNIN.md). The other AI's folder is closed whole. Its own
+  is open to the program, which needs it, and closed to what its agent does: Claude Code's commands by its own sandbox
+  (`forClaude`) and its file tools by name (`denyClaude`), Codex's both by a box of Codex's inside this one (`forCodex`;
+  what Pylon itself asks Codex, a title or a summary, gets one too),
+  which writes only where Pylon's user can: the home folder, temp, disks.
 - A helper's own folders are known by their number (`number`, `LOOK`): a mount follows a link put in a folder's place.
 - A path that isn't there can't be closed. `~/.ssh` is made first; others are left out until the next turn.
 - Not made there yet: pictures and sounds (`src/maker.js`). It refuses, and says so.
