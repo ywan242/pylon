@@ -8,8 +8,10 @@ const top = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'moving-git-')
 const bad = [], ok = (is, what) => { if (!is) bad.push(what); };
 function side(name) {
   const root = path.join(top, name);
-  fs.mkdirSync(path.join(root, 'ws'), { recursive: true });
-  return new Projects(path.join(root, 'data'), { wsDir: () => path.join(root, 'ws'), env: async () => Object.assign({}, process.env, { HOME: root }), changed() {}, closed: () => [] });
+  for (const d of ['ws', 'data']) fs.mkdirSync(path.join(root, d), { recursive: true });
+  const P = new Projects({ data: path.join(root, 'data'), wsDir: () => path.join(root, 'ws'), env: async () => Object.assign({}, process.env, { HOME: root }), changed() {} });
+  P.shutIn = () => null; // (only made-up files: no need to shut git in, and a check run in a sandbox can't)
+  return P;
 }
 const put = (P, id, f, text) => { const p = path.join(P.code(id), f); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); };
 const log = async (P, id) => (await P.git(id, ['log', '--format=%s'])).trim().split('\n');
