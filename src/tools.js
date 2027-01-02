@@ -397,6 +397,7 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
   const stays = (t) => new ToolError(`The page asks before it's left, as what was changed on it isn't saved: it's still ${where(t)}. Save it first, or leave it anyway with --leave.`);
   async function navigate(t, url) {
     let sent = '';
+    t.stayed = false; // (what an earlier try said about staying isn't about this one)
     if (url === 'back') { if (!t.step(-1)) throw new ToolError('There is no page to go back to.'); }
     else if (url === 'forward') { if (!t.step(1)) throw new ToolError('There is no page to go forward to.'); }
     else if (url === 'reload') t.reload();
