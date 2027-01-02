@@ -20,6 +20,11 @@ if (process.env.PYLON_TEST_COPY === '1') {
   dialog.showErrorBox = (title, text) => said('an error', `${title}: ${text}`); // (Electron's own, on an error nobody caught, too; also in one that's shown)
 }
 
+// On a server nobody sees its screen, and Electron's box on an error nobody caught (one in a watched folder, say) waits for
+// its Ok: all of Pylon stood still behind it. So it's a line in the log, and Pylon goes on, as it does on a Mac after the Ok.
+// (Not ended for its service to start again: an error that comes back would do that over and over.)
+if (process.env.PYLON_SERVER) dialog.showErrorBox = (title, text) => console.error(`${title}: ${text}`);
+
 const on = process.env.PYLON_TEST_COPY === '1' && process.env.PYLON_TEST_SHOW !== '1' && process.platform === 'darwin';
 
 if (on) {
