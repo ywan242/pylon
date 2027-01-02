@@ -156,7 +156,7 @@ class Tab {
     if (on) {
       try { if (this.wc.debugger.isAttached()) this.wc.debugger.detach(); } catch (e) { /* not attached */ }
       this.authenticator = null;
-      if (!this.isNewTab()) this.wc.reload();
+      if (!this.isNewTab()) this.reload();
     } else this.attach();
     this.mgr.changed(true);
   }
@@ -501,7 +501,7 @@ class Tab {
     items.push(
       { label: 'Back', enabled: h.canGoBack(), click: () => this.step(-1) },
       { label: 'Forward', enabled: h.canGoForward(), click: () => this.step(1) },
-      { label: 'Reload', click: () => wc.reload() },
+      { label: 'Reload', click: () => this.reload() },
     );
     if (!this.far) items.push(sep, { label: 'Inspect', click: () => wc.inspectElement(p.x, p.y) }); // (its tools open here)
     this.there(() => Menu.buildFromTemplate(items).popup());
@@ -574,10 +574,19 @@ class Tab {
     }, () => { this.staying = false; });
   }
 
+  // Only explicit tab commands replace this marker. Page redirects belong
+  // to the same command, even when they load another document.
+  reload(stopIfLoading = false) {
+    this.navigation = {};
+    if (stopIfLoading && this.wc.isLoading()) { this.wc.stop(); return false; }
+    this.wc.reload();
+    return true;
+  }
   // Back (-1) or forward (1).
   step(n) {
     const h = this.history();
     if (n < 0 ? !h.canGoBack() : !h.canGoForward()) return false;
+    this.navigation = {};
     this.going = { step: n, at: Date.now() };
     if (n < 0) h.goBack(); else h.goForward();
     return true;
@@ -595,6 +604,7 @@ class Tab {
     wc.once('destroyed', over);
   }
   async go(url) {
+    this.navigation = {};
     if (this.wake) this.notLater();
     if (this.mgr.webAs && /^https?:/i.test(url)) url = this.mgr.webAs(url, this);
     this.going = { url, at: Date.now() };

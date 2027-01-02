@@ -238,12 +238,28 @@ function lib() {
     return role + (name ? ' ' + q(clip(name, 60)) : '');
   }
 
+  // Some editors repeat the same labelled textbox on a non-editable wrapper.
+  // Give the agent the actual editing surface's ref, so normal click, cover
+  // and focus checks all apply to the element that will receive the text.
+  function editorField(el) {
+    const box = '[role="textbox"][aria-multiline="true"][aria-label]';
+    if (el.isContentEditable || !el.matches(box) || !el.ariaLabel?.trim() || el.matches('[aria-disabled=true],[aria-readonly=true]')) return el;
+    const fields = el.querySelectorAll('[contenteditable],input,textarea,[role="textbox"]');
+    const field = fields[0];
+    if (fields.length !== 1 || !field.isContentEditable || !field.matches(box) ||
+        field.ariaLabel !== el.ariaLabel || field.matches('[aria-labelledby],[aria-disabled=true],[aria-readonly=true]') ||
+        !sized(field) || hidden(field, getComputedStyle(field))) return el;
+    for (let n = field.parentElement; n !== el; n = n.parentElement) {
+      if (n.matches('dialog,[role],button,a[href],[onclick],[popover],[inert],[aria-hidden=true]')) return el;
+    }
+    return field;
+  }
   function line(el, role, name) {
     let s = role;
     if (name) s += ' ' + q(name);
     const bits = extra(el, role);
     if (bits.length) s += ' [' + bits.join(', ') + ']';
-    if (INTERACTIVE.has(role) || role === 'row' || role === 'img' || role === 'iframe') s += ' [' + ref(el) + ']';
+    if (INTERACTIVE.has(role) || role === 'row' || role === 'img' || role === 'iframe') s += ' [' + ref(role === 'textbox' ? editorField(el) : el) + ']';
     if (role === 'link') { const h = hrefOf(el); if (h) s += ' → ' + clip(h, 120); }
     return s;
   }

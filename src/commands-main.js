@@ -200,7 +200,7 @@ async function command(cmd, arg) {
     case 'navigate': if (!String(arg || '').trim()) return false; if (t && kindOf(t) === 'web') { goneTo(t); t.go(normalize(arg)); keysHere(t); } else tabs.open(normalize(arg)); return true;
     case 'back': if (t && t.step(-1)) keysHere(t); return true;
     case 'forward': if (t && t.step(1)) keysHere(t); return true;
-    case 'reload': if (t) { if (t.wc.isLoading()) t.wc.stop(); else { t.wc.reload(); keysHere(t); } } return true;
+    case 'reload': if (t && t.reload(true)) keysHere(t); return true;
     case 'strip-plus': newTab(); return true;
     case 'show-src': showSource(String(arg)); return true;
     // Several connections into (or out of) workspaces at once, from the sidebar. One is never left in none.
