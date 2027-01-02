@@ -46,6 +46,13 @@ const NEXT = {
   cap_too_low: 'Give a higher one with --cap.', paused: 'pyl cloud go-on <name> starts it again; pyl cloud show <name> says why it’s paused.', not_found: 'pyl cloud lists what the account has.',
   busy: 'Another change is under way. Try again in a minute.', order_reused: 'Run it again.', not_ready: 'Try again in a minute.',
 };
+// What a command can't go without, said before the user is asked for anything. (words, opt) → what's missing, or nothing
+const NEEDS = {
+  order: (w, x) => (!x.name ? 'Give it a name: pyl cloud order <offer> --name <name>' : !/^[a-z0-9-]{1,40}$/.test(x.name) ? 'A name has lowercase letters, digits and hyphens, 40 at most.' : ''),
+  change: (w, x) => (!x.cap && !x.files && !Object.keys(x.choice).length ? 'Say what changes: --files, --choice <word>=<value> or --cap <dollars>.' : ''),
+  cap: (w) => (!w[1] ? 'pyl cloud cap <name> <dollars>' : ''), link: (w) => (!w[1] ? 'pyl cloud link <website> <name> [--off]' : ''),
+};
+const HERE_ONLY = /^https?:\/\/(127\.|localhost\b|\[::1\])/; // a trial's address
 const KEEPS_OUT = /^(node_modules|\.(?!well-known$).*)$/; // never in a website's files: what begins with a dot can hold secrets (.env, .git)
 const MOST_FILES = 20000, MOST_BYTES = 500 * 1048576;
 
@@ -54,6 +61,7 @@ function money(m) {
   const n = Number(m) || 0, a = Math.abs(n);
   return a && a < 10000 ? `${n < 0 ? '-' : ''}under $0.01` : `${n < 0 ? '-' : ''}$${(a / 1e6).toFixed(2).replace(/\.00$/, '')}`;
 }
+const about = (m) => { const x = money(m); return /^under/.test(x) ? x : `about ${x}`; };
 // “$5”, “5” or “5.50” → millionths; NaN: not an amount.
 const micros = (s) => (/^\$?\d{1,7}(\.\d{1,2})?$/.test(String(s)) ? Math.round(Number(String(s).replace('$', '')) * 1e6) : NaN);
 const MOVING = ['reserving', 'creating', 'changing', 'pausing', 'starting', 'removing']; // on its way to another state
@@ -178,14 +186,14 @@ function commands(o) {
   }
 
   const health = (x) => (x.paused_for ? ` (${x.paused_for.map((w) => WHY[w] || flat(w)).join(', ')})` : x.state === 'copy' ? ` (removed; its copy goes ${day(x.data_goes || x.copy_until)})` : !x.health || x.health === 'ok' || x.state !== 'running' ? '' : ` (${x.health}${x.health_why ? `: ${flat(x.health_why)}` : ''})`);
-  const line = (x) => `${x.name}  ${x.kind || ''}  ${x.state}${x.state === 'running' && x.health === 'ok' ? ', well' : ''}${health(x)}  ${money(x.this_month_micros)} this month${x.month_micros === undefined ? '' : `, about ${money(x.month_micros)} a full one`}, paused at ${money(x.cap_micros)}`;
-  const left = (l) => `${money(l.free_micros)} free, ${money(l.aside_micros)} set aside${l.days === null || l.days === undefined ? '' : `, lasts ${l.days > 730 ? 'over two years' : `about ${l.days} ${l.days === 1 ? 'day' : 'days'}`}`}${l.state === 'out' ? '. It’s out of money: what runs will be paused' : l.state === 'nearly_out' ? '. Nearly out' : ''}`;
-  const offer = (x) => `${x.offer}  about ${money(x.month_micros)} a month, paused at ${money(x.cap_micros)} unless you say otherwise${(x.choices || []).length ? `  choices: ${x.choices.map((c) => (typeof c === 'string' ? c : flat(JSON.stringify(c)))).join(', ')}` : ''}${x.about ? `\n    ${flat(x.about)}` : ''}`;
+  const line = (x) => `${x.name}  ${x.kind || ''}  ${x.state}${x.state === 'running' && x.health === 'ok' ? ', well' : ''}${health(x)}  ${money(x.this_month_micros)} this month${x.month_micros === undefined ? '' : `, ${about(x.month_micros)} a full one`}${x.state === 'copy' ? '' : `, paused at ${money(x.cap_micros)}`}`;
+  const left = (l) => `${money(l.free_micros)} free, ${money(l.aside_micros)} set aside for what’s rented${l.days === null || l.days === undefined ? '' : `, lasts ${l.days > 730 ? 'over two years' : `about ${l.days} ${l.days === 1 ? 'day' : 'days'}`}`}${l.state === 'out' ? '. It’s out of money: what runs will be paused' : l.state === 'nearly_out' ? '. Nearly out' : ''}`;
+  const offer = (x) => `${x.offer}  ${about(x.month_micros)} a month, paused at ${money(x.cap_micros)} unless you say otherwise${(x.choices || []).length ? `  choices: ${x.choices.map((c) => (typeof c === 'string' ? c : flat(JSON.stringify(c)))).join(', ')}` : ''}${x.about ? `\n    ${flat(x.about)}` : ''}`;
   function all(x) { // one thing: what an agent asks for first, then the rest as it came
     const { name, kind, state, health, health_why, health_help: help, paused_for, rate, this_month_micros, month_micros, cap_micros, address, links, ordered_by, id, ...more } = x;
-    return [line(x), address && `Address: ${address}`, help && `What helps: ${flat(help)}`, (links || []).length && `Linked with: ${links.map((l) => flat(typeof l === 'string' ? l : l.name)).join(', ')}`,
+    return [line(x), address && state !== 'copy' && `Address: ${address}${HERE_ONLY.test(address) ? ' (a trial: it opens on this Mac only, for nobody else)' : ''}`, help && `What helps: ${flat(help)}`, (links || []).length && `Linked with: ${links.map((l) => flat(typeof l === 'string' ? l : l.name)).join(', ')}`,
       ordered_by && `Ordered by: ${flat(ordered_by.agent)}${ordered_by.jkt && ordered_by.jkt !== account.key().jkt ? ', on another Pylon of this account' : ''}`,
-      ...Object.entries(more).filter(([, v]) => v !== null && v !== undefined && v !== '').map(([k, v]) => `${k.replace(/_micros$/, '').replace(/_/g, ' ')}: ${/_micros$/.test(k) ? money(v) : flat(typeof v === 'object' ? JSON.stringify(v) : v, 600)}`)].filter(Boolean).join('\n');
+      ...Object.entries(more).filter(([, v]) => v !== null && v !== undefined && v !== '' && !(typeof v === 'object' && !Object.keys(v).length)).map(([k, v]) => `${k.replace(/_micros$/, '').replace(/_/g, ' ')}: ${/_micros$/.test(k) ? money(v) : flat(typeof v === 'object' ? JSON.stringify(v) : v, 600)}`)].filter(Boolean).join('\n');
   }
   // A change answers at once with a state on the way; this waits for where it gets to, two minutes at most.
   async function settled(name, signal) {
@@ -207,10 +215,11 @@ function commands(o) {
       const { offers } = await cloud.get('cloud', 'offers', { words: words.join(' ') }, { ...more, open: true });
       return { out: offers.length ? offers.map(offer).join('\n') + '\n\npyl cloud guide <kind>: how one is used.' : 'Nothing like that. pyl cloud offers: everything.', code: 0 };
     },
-    async guide({ words, more }) { return { out: String((await cloud.get('cloud', 'guide', { kind: words[0] }, { ...more, open: true })).text || 'No guide for that.'), code: 0 }; },
+    async guide({ words, more }) {
+      const text = String((await cloud.get('cloud', 'guide', { kind: words[0] }, { ...more, open: true })).text || 'No guide for that.');
+      return { out: `${text}${words[0] === 'website' ? '\n\nWith pyl, --files <folder> does the packing and the upload: pyl cloud order website --name <name> --files <folder>. New files later: pyl cloud change <name> --files <folder>.' : ''}`, code: 0 };
+    },
     async order({ words, opt, agent, ctx, more }) {
-      if (!opt.name) return bad('Give it a name: pyl cloud order <offer> --name <name>');
-      if (!/^[a-z0-9-]{1,40}$/.test(opt.name)) return bad('A name has lowercase letters, digits and hyphens, 40 at most.');
       const cap = opt.cap && amount(opt.cap), { offers } = await cloud.get('cloud', 'offers', {}, { ...more, open: true }), x = offers.find((y) => y.offer === words[0]);
       if (!x) return bad(`There’s no “${words[0]}”. There are: ${offers.map((y) => y.offer).join(', ')}.`);
       const said = await files(opt, agent, ctx);
@@ -232,14 +241,12 @@ function commands(o) {
     },
     async change({ words, opt, agent, ctx }) {
       const cap = opt.cap && amount(opt.cap);
-      if (!cap && !opt.files && !Object.keys(opt.choice).length) return bad('Say what changes: --files, --choice <word>=<value> or --cap <dollars>.');
       const said = await files(opt, agent, ctx);
       await buy('change', { agent, name: words[0], ...(Object.keys(opt.choice).length && { choices: opt.choice }), ...(cap && { cap_micros: cap }) }, ctx);
       return { out: all(await settled(words[0], ctx.signal)) + said, code: 0 };
     },
-    async cap(x) { if (!x.words[1]) return bad('pyl cloud cap <name> <dollars>'); x.opt.cap = x.words[1]; return DO.change(x); },
+    async cap(x) { x.opt.cap = x.words[1]; return DO.change(x); },
     async link({ words, opt, agent, ctx }) {
-      if (!words[1]) return bad('pyl cloud link <website> <name> [--off]');
       await buy('link', { agent, website: words[0], to: words[1], on: !opt.off }, ctx);
       const r = await settled(words[0], ctx.signal);
       return { out: `${opt.off ? 'Unlinked' : 'Linked'}.\n${all(r)}`, code: 0 };
@@ -253,10 +260,11 @@ function commands(o) {
       const x = await settled(words[0], ctx.signal);
       return { out: all(x), code: x.state === 'paused' ? 1 : 0 };
     },
-    async remove({ words, agent, more }) {
+    async remove({ words, agent, ctx, more }) {
       const r = await cloud.change('cloud', 'remove', { agent, name: words[0], keep_copy: true }, more);
       opener.forget(words[0]);
-      return { out: `${words[0]} is being removed.${r.copy_until ? ` A copy of its data is kept until ${day(r.copy_until)}.` : ''}`, code: 0 };
+      const x = await settled(words[0], ctx.signal).catch((e) => { if (e.word === 'not_found') return { state: 'copy' }; throw e; });
+      return { out: `${words[0]} is ${x.state === 'copy' ? 'removed' : 'being removed'}.${r.copy_until ? ` A copy of its data is kept until ${day(r.copy_until)}.` : ''}`, code: 0 };
     },
     async cancel({ words, agent, more }) {
       const r = await cloud.change('cloud', 'cancel', { agent, name: words[0] }, more);
@@ -276,7 +284,7 @@ function commands(o) {
       if (r.page) {
         const to = amount(words[0]), had = of(await all_()), whose = opt.agent ? flat(opt.agent, 60) : 'this Pylon';
         let first = r;
-        const how = await paid(ctx, { what: `limit ${opt.agent || ''} ${to}`, said: 'Raised the limit', done: 'You raised the limit', title: `Let ${whose} cost up to ${money(to)} a month`, doing: 'Confirm the higher limit', detail: had && had.limit_micros !== null ? `It’s ${money(had.limit_micros)} now.` : '', label: 'Confirm',
+        const how = await paid(ctx, { what: `limit ${opt.agent || ''} ${to}`, said: 'Raised the limit', done: 'You raised the limit', title: `Let ${whose} cost up to ${money(to)} a month`, doing: `Confirm ${money(to)} a month`, detail: had && had.limit_micros !== null ? `It’s ${money(had.limit_micros)} now.` : '', label: 'Confirm',
           page: async () => { const p = first || await cloud.change('payment', 'limits', { jkt, ...(opt.agent && { agent: opt.agent }), limit_micros: to }); first = null; return p; },
           ready: async () => { const l = of(await all_()); return !l || l.limit_micros === null || l.limit_micros >= to; } });
         if (how !== 'done') throw new Refused(how === 'no' ? 'not_in' : 'not_yet', how === 'no' ? 'The user doesn’t want a higher limit now. Don’t ask again.' : 'The user hasn’t raised the limit yet. Try again later.');
@@ -308,7 +316,7 @@ function commands(o) {
   async function overview(more) {
     const part = (p) => p.catch((e) => { if (e.word === 'stopped') throw e; return { no: e.message }; }), me = account.in();
     const [f, l, b] = await Promise.all([part(cloud.get('cloud', 'offers', {}, { ...more, open: true })), ...(me ? [part(cloud.get('cloud', 'list', {}, more)), part(cloud.get('payment', 'balance', {}, more))] : [])]);
-    return { out: [`To rent: ${f.no || f.offers.map((x) => `${x.offer} (about ${money(x.month_micros)} a month)`).join(', ')}`,
+    return { out: [`To rent: ${f.no || f.offers.map((x) => `${x.offer} (${about(x.month_micros)} a month)`).join(', ')}`,
       ...(me ? ['', 'The account has:', l.no || l.resources.map((x) => `  ${line(x)}`).join('\n') || '  nothing yet', '', `Money: ${b.no || left(b.left)}${b.money === 'pretend' ? ' (pretend: a trial)' : ''}`] : ['', 'The user isn’t signed in to a Pylon account. The first order asks them to.']), '', 'pyl cloud help: the commands.'].join('\n'), code: l && l.no && f.no ? 1 : 0 };
   }
 
@@ -319,8 +327,11 @@ function commands(o) {
     try {
       if (!sub) return await overview(more);
       if (!Object.hasOwn(DO, sub)) return bad(`No pyl cloud ${sub}.\n\n${HELP}`);
+      if (/^(help|--help|-h)$/.test(rest[0])) return { out: HELP, code: 0 };
       const { words, opt } = read(rest, sub);
       if (!words[0] && !/^(offers|money|limit|add-money|page|account)$/.test(sub)) return bad(`pyl cloud ${sub} needs ${sub === 'guide' ? 'a kind' : sub === 'order' ? 'an offer' : 'a name'}. pyl cloud help shows how.`);
+      const no = NEEDS[sub] && NEEDS[sub](words, opt);
+      if (no) return bad(no);
       if (!/^(offers|guide)$/.test(sub)) await signedIn(ctx);
       return await DO[sub]({ words, opt, agent, ctx, more });
     } catch (e) {
