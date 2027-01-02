@@ -82,6 +82,13 @@ const one = async (kind, more, o) => SAY.cloudThing((await made('one', { ...o, t
   [a] = SAY.cloudAsks(w.mine.view(), now); assert.strictEqual(a.t, 'Finish in your browser');
   w.limits = { limits: [{ jkt: 'me', limit_micros: $(68), used_micros: $(53) }] }; await w.mine.look(); assert.strictEqual(w.mine.view().waits, null);
   w.page = false; assert.deepStrictEqual(await w.mine.act({ do: 'limit', to: $(50) }), { opened: false }); assert.strictEqual(w.mine.view().waits, null);
+  // Nobody set this Pylon's limit: it shares one, and its own lowered one counts too. Raised by a person, it has its own.
+  const shared = { limit_micros: $(50), used_micros: $(47) }, mine = (limit, used) => ({ jkt: 'me', limit_micros: $(limit), used_micros: $(used), shared: true });
+  w.limits = { limits: [mine(50, 7)], shared }; await w.mine.look(); assert.deepStrictEqual(SAY.cloudLimit(w.mine.view()), { text: '$47 of $50', part: 94 }); assert.strictEqual(w.mine.view().things[0].stopped.over.to, $(62));
+  w.page = true; await w.mine.act({ do: 'raise', id: 'id-Shop' }); await w.mine.look(); assert.ok(w.mine.view().waits);
+  w.limits = { limits: [{ ...mine(62, 7), shared: undefined }], shared: { limit_micros: $(50), used_micros: $(40) } }; await w.mine.look(); assert.strictEqual(w.mine.view().waits, null); assert.strictEqual(SAY.cloudLimit(w.mine.view()).text, '$7 of $62');
+  w.limits = { limits: [mine(45, 0)], shared: { limit_micros: $(50), used_micros: $(20) } }; await w.mine.look(); assert.strictEqual(SAY.cloudLimit(w.mine.view()).text, '$0 of $45'); // (what was typed is what's seen)
+  w.limits = { limits: [mine(8, 7)], shared: { limit_micros: $(50), used_micros: $(7) } }; await w.mine.look(); assert.strictEqual(SAY.cloudLimit(w.mine.view()).text, '$7 of $8'); assert.strictEqual(w.mine.view().things[0].stopped.over.to, $(22));
   for (const to of [-1, NaN, 'x', 1.5, undefined]) assert.ok((await w.mine.act({ do: 'limit', to })).fault);
   // From another Mac's screen nothing opens here, and no limit is changed.
   const c = w.asked.length; for (const x of ['card', 'limit', 'raise', 'again']) assert.ok((await w.mine.act({ do: x, to: $(1) }, true)).fault); assert.strictEqual(w.asked.length, c); assert.strictEqual(w.mine.view(true).browser, false);

@@ -67,9 +67,9 @@ function cloudAsks(v, now) {
 
 /* ---------- The bill, the card, the limit ---------- */
 const cloudCard = (c) => (c ? `${c.brand || 'Card'} ending ${c.last4}` : 'No card yet');
-// { t, d, total }, or null: nothing is on it.
+// { t, d, total }, or null: nothing is on it, or one before it isn't paid (that one is what counts then).
 function cloudNext(v, now) {
-  const b = v.pay && v.pay.next;
+  const b = v.pay && v.pay.state === 'fine' && v.pay.next;
   return b && { t: `Next bill, ${cloudDay(b.charge_date, now)}`, d: `${cloudMoney(b.total_micros - (b.tax_micros || 0))} in fees${b.tax_micros ? ` and ${cloudMoney(b.tax_micros)} tax` : ''}`, total: cloudMoney(b.total_micros) };
 }
 // Of the one that isn't paid: { d, total }, or null.
@@ -103,4 +103,4 @@ function cloudOff(v) {
 }
 // “150”, “$150” or “1,500.50” → millionths, or NaN.
 const cloudTyped = (s) => { const t = String(s).trim().replace(/^\$\s*/, '').replace(/,(?=\d{3}(\D|$))/g, ''); return /^\d{1,7}(\.\d{1,2})?$/.test(t) ? Math.round(Number(t) * 1e6) : NaN; };
-if (typeof module !== 'undefined') module.exports = { cloudMoney, cloudFee, cloudDay, cloudState, cloudThing, cloudAsks, cloudCard, cloudNext, cloudUnpaid, cloudLimit, cloudBill, cloudFor, CLOUD_PAST, cloudOff, cloudTyped };
+if (typeof module !== 'undefined') module.exports = { CLOUD_STATE, cloudMoney, cloudFee, cloudDay, cloudState, cloudThing, cloudAsks, cloudCard, cloudNext, cloudUnpaid, cloudLimit, cloudBill, cloudFor, CLOUD_PAST, cloudOff, cloudTyped };

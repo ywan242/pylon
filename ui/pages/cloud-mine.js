@@ -91,7 +91,15 @@ function cloudDraw() {
   if (id && $('cloudLimit')) { $('cloudLimit').focus(); $('cloudLimit').setSelectionRange(...at); }
   else if (key) { const b = [...document.querySelectorAll('#cloud [data-what]')].find((x) => x.dataset.what === key[0] && x.dataset.id === key[1] && x.dataset.number === key[2]); if (b) b.focus({ preventScroll: true }); }
 }
-async function loadCloud() { cloudTook(await call('account-cloud')); }
+async function loadCloud() { cloudTook(await api.invoke('account-cloud')); }
+// While the page is seen: what's on its way is followed, and what was done elsewhere (another Mac, the browser) comes within a minute.
+let cloudLast = 0;
+function cloudAgain(now) {
+  if (WELCOME || !C.v.on || document.visibilityState !== 'visible' || (!now && Date.now() - cloudLast < (C.v.down || C.v.things.some((x) => CLOUD_STATE[x.state]) ? 10000 : 60000))) return;
+  cloudLast = Date.now(); loadCloud().catch(() => {});
+}
+setInterval(() => cloudAgain(), 5000);
+addEventListener('focus', () => cloudAgain(true));
 
 /* ---------- Bills ---------- */
 async function cloudGet(number) {

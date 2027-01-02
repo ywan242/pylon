@@ -12,6 +12,7 @@ const PAGE = 30 * 60000; // a page of Payment's is good for half an hour
 const NEWS = ['missed', 'state', 'health', 'tier', 'tier_at_bill', 'move_stopped', 'held', 'card', 'confirm', 'data_goes_soon', 'ready', 'remove_failed', 'restored'];
 const GONE = ['gone', 'failed'];
 const UNPAID = ['failed', 'disputed'];
+const FIRST = ['pylon', 'project'], place = (r) => (r.state === 'copy' ? 9 : FIRST.includes(r.kind) ? FIRST.indexOf(r.kind) : 5); // (a Pylon, the projects, the rest; what was removed last)
 
 class Mine {
   // o: { account, cloud, asks: cloud-asks.js's, file: who bought something before, tell(): look again, title(r): its name here ('' none), opens(r), back(r), order: the commands that open its page, bring it back ('' none) and order a Pylon, polls, hour: ms (tests) }
@@ -19,7 +20,7 @@ class Mine {
     this.o = o; this.bought = KEEP.readJson(o.file, {}, (v) => !!v && typeof v === 'object' && !Array.isArray(v));
     this.me = ''; this.looking = null; this.next = null; this.timer = null; this.waits = null; this.clear();
   }
-  clear() { this.at = 0; this.down = ''; this.things = []; this.offer = null; this.bill = null; this.limits = null; this.bills = new Map(); }
+  clear() { this.at = 0; this.tried = 0; this.down = ''; this.things = []; this.offer = null; this.bill = null; this.limits = null; this.bills = new Map(); }
   who() { const i = this.o.account.in(); return i && this.o.account.where().cloud && this.o.account.where().payment ? crypto.createHash('sha256').update(JSON.stringify([i.iss, i.sub])).digest('base64url') : ''; }
   // The account changed, or Pylon started.
   changed() {
@@ -46,6 +47,7 @@ class Mine {
   async lookNow() {
     const k = this.who(), { cloud } = this.o, here = () => this.who() === k;
     if (!k) return;
+    this.tried = Date.now();
     try {
       const l = ((await cloud.get('cloud', 'list')).resources || []).filter((r) => !GONE.includes(r.state)), things = [];
       for (const r of l) things.push(this.needsMore(r) ? { ...r, ...await this.show(r) } : r);
@@ -53,9 +55,9 @@ class Mine {
       if (l.length && here() && !this.bought[k]) { this.bought[k] = true; KEEP.writeJson(this.o.file, this.bought, { mode: 0o600 }); }
       const [bill, limits] = this.bought[k] ? await Promise.all([cloud.get('payment', 'bills'), cloud.get('payment', 'limits')]) : [null, null];
       if (!here()) return;
-      Object.assign(this, { things, offer, bill, limits, at: Date.now(), down: '' });
+      Object.assign(this, { things, offer, bill, limits, at: Date.now(), tried: Date.now(), down: '' });
       this.settled();
-    } catch (e) { if (!here()) return; this.down = e.message; }
+    } catch (e) { if (!here()) return; this.down = e.message; this.tried = Date.now(); }
     this.o.tell();
   }
   // The list has no address, nor why something isn't well, nor what comes after its tier.
@@ -64,21 +66,21 @@ class Mine {
   async pylonOffer() { return ((await this.o.cloud.get('cloud', 'offers', {}, { open: true })).offers || []).find((x) => x.kind === 'pylon' && (x.tiers || []).length) || null; }
 
   /* ---------- The limit ---------- */
-  // Whose limit an order of that Pylon counts against: its agent's, its own, or the one shared by those without.
-  limitOf(jkt, agent) {
-    const L = this.limits || {}, own = (L.limits || []).filter((x) => x.jkt === jkt), x = (agent && own.find((y) => y.agent === agent)) || own.find((y) => !y.agent);
-    return x ? { agent: x.agent || '', limit: x.limit_micros, used: x.shared && L.shared ? L.shared.used_micros : x.used_micros } : L.shared ? { agent: '', limit: L.shared.limit_micros, used: L.shared.used_micros } : null;
+  // The limits an order of that Pylon counts against, as Payment looks at them: the one all Pylons share whose limit no person set,
+  // its own (lowered, it counts beside the shared one), its agent's. → [{ agent, limit (null: none), used }]
+  gates(jkt, agent) {
+    const L = this.limits || {}, own = (L.limits || []).filter((x) => x.jkt === jkt), me = own.find((x) => !x.agent), its = agent && own.find((x) => x.agent === agent), is = (x) => ({ agent: x.agent || '', limit: x.limit_micros, used: x.used_micros });
+    return [L.shared && (!me || me.shared) && is(L.shared), me && is(me), its && is(its)].filter(Boolean);
   }
+  // This Pylon's, as a person sees and changes it: the shared one until its own is lower.
+  limitHere() { const g = this.gates(this.jkt), me = g[g.length - 1]; return g.length > 1 && me.limit >= g[0].limit ? g[0] : me || null; }
   get jkt() { return (this.o.account.key() || {}).jkt; }
   // What a thing that may not move up needs of the limit: { more, left, limit, to }, or null.
   over(r) {
     const s = r.move_stopped, by = r.ordered_by || {};
     if (!s || s.why !== 'limit_reached') return null;
-    // Of an agent's limit and its Pylon's, the one that's in the way.
-    const more = s.month_micros - r.month_micros;
-    for (const x of [by.agent && this.limitOf(by.jkt, by.agent), this.limitOf(by.jkt)]) {
-      if (x && x.limit !== null && x.used + more > x.limit) return { jkt: by.jkt, agent: x.agent, more, left: Math.max(0, x.limit - x.used), limit: x.limit, to: x.used + more };
-    }
+    const more = s.month_micros - r.month_micros, x = this.gates(by.jkt, by.agent).find((y) => y.limit !== null && y.used + more > y.limit);
+    if (x) return { jkt: by.jkt, agent: x.agent, more, left: Math.max(0, x.limit - x.used), limit: x.limit, to: x.used + more };
     return null;
   }
   async setLimit({ jkt, agent, to, id }) {
@@ -93,8 +95,8 @@ class Mine {
   // It's as high as was asked for, something changed about the card, or its page is over.
   settled() {
     const w = this.waits; if (!w) return;
-    const x = w.to !== undefined && this.limitOf(w.jkt, w.agent);
-    if (Date.now() > w.until || (w.to === undefined ? this.paid() !== w.was : x && (x.limit === null || x.limit >= w.to))) this.waits = null;
+    const x = w.to !== undefined && ((this.limits || {}).limits || []).find((y) => y.jkt === w.jkt && (y.agent || '') === w.agent && !y.shared); // (set by a person, it isn't the shared one any more)
+    if (Date.now() > w.until || (w.to === undefined ? this.paid() !== w.was : x && (x.limit_micros === null || x.limit_micros >= w.to))) this.waits = null;
   }
 
   /* ---------- For a screen ---------- */
@@ -103,10 +105,10 @@ class Mine {
   // there: seen on another Mac's screen, where the browser that would open is this one's.
   view(there) {
     if (!this.who()) return { on: false };
-    if (Date.now() - this.at > FRESH && !this.looking && !this.down) this.look();
-    const b = this.bill, l = b && this.limitOf(this.jkt), unpaid = b && b.state !== 'fine' ? (b.past || []).filter((x) => UNPAID.includes(x.state)) : [], w = this.waits;
+    if (Date.now() - this.tried > FRESH && !this.looking) this.look();
+    const b = this.bill, l = b && this.limitHere(), unpaid = b && b.state !== 'fine' ? (b.past || []).filter((x) => UNPAID.includes(x.state)) : [], w = this.waits;
     return { on: true, browser: !there, known: this.at > 0, at: this.at, down: this.down, offer: this.offer && { month: this.offer.tiers[0].month_micros, opens: this.o.order },
-      things: this.things.map((r) => this.row(r)),
+      things: [...this.things].sort((a, b) => place(a) - place(b)).map((r) => this.row(r)),
       pay: b && { state: b.state, pauseAt: b.pause_at || '', confirm: !!b.confirm || this.things.some((r) => r.confirm), card: b.card ? { last4: b.card.last4, brand: b.card.brand || '' } : null, pretend: b.money === 'pretend', next: b.next && b.next.total_micros > 0 ? b.next : null,
         unpaid: unpaid.length ? { number: unpaid[0].number, date: unpaid[0].charge_date, total: unpaid.reduce((n, x) => n + x.total_micros, 0), disputed: unpaid[0].state === 'disputed' } : null,
         past: (b.past || []).filter((x) => x.state !== 'void' && !unpaid.includes(x)).map((x) => ({ number: x.number, date: x.charge_date, state: x.state, total: x.total_micros, tax: x.tax_micros })) },
