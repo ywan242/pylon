@@ -48,7 +48,11 @@ It happens when the phone is connected with the Mac and in front. Nothing is pus
 
 - The Mac tells the cloud Pylon which of its phones there are (`phones-are`), not which one left. It's said at each disconnect, whenever it finds that Pylon again,
   and once an hour. So one that was off or paused, or came back from an old backup, puts it right by itself. A Mac whose list can't be opened says nothing.
-- The Mac itself disconnected from the cloud Pylon: its phones stay there, as with a phone that scanned a code. They're in the list.
+- The Mac itself disconnected from the cloud Pylon: its phones stay there, as with a phone that scanned a code. They're in the list. For a lost Mac, Settings,
+  Devices of the cloud Pylon names the phones it brought and can disconnect them with it.
+- A phone the cloud Pylon hasn't heard is out yet is named under that Pylon in the Mac's Settings, Devices, until it has. The word also waits in that Pylon's
+  place on the relay, so it's read before any phone is let in, with the Mac off too.
+- A cloud Pylon from before this can't read such a word. The phone leaves one only where that Pylon said it can (`offs` in `look`).
 - Whatever goes, goes on the phone with what was kept of it. A Pylon that's removed in the cloud leaves the phone's list and comes back with it.
 
 ## When a Pylon no longer knows the phone
@@ -59,7 +63,7 @@ That Pylon says `known`, or gives a new link, and the new entry takes the old on
 ## Notifications
 
 Both Pylons send to the same subscription. Each says which it is (`py`, the first letters of the connection's place), sealed as the rest is. A tap opens that Pylon, then
-the conversation. What's read in one clears only its own notifications, and the number on the icon is both added up.
+the conversation; one without `py`, from before this, is the Mac's. With no Mac on the phone any more, it says `own` in `look` and that Pylon's own key signs. What's read in one clears only its own notifications, and the number on the icon is both added up.
 
 ## Kept for reading offline
 

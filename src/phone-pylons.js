@@ -18,6 +18,8 @@ class PhonePylons {
 
   /* ---------- On the Mac ---------- */
   list() { return this.D.data.homes.filter((h) => h.cloud).map((h) => ({ id: h.id, name: h.name })); }
+  // gone: those the user removed, or that are away till they're brought back. (One this Mac only lost is in neither: the phone keeps it.)
+  said() { return { list: this.list(), gone: this.D.data.away.map((h) => h.id) }; }
   // Each word about its phones is numbered, over a restored backup of this Mac too: one that waited on the relay is no news after a later one.
   next(h) { h.phonesN = Math.max(Date.now(), (h.phonesN || 0) + 1); this.D.save(); return h.phonesN; }
   // For a phone (d) that asks. have: the place of the connection it has with that one, where nobody answers it.
@@ -69,8 +71,8 @@ class PhonePylons {
   }
   // Something changed here: the phones that know of several hear which there are now.
   tell() {
-    const s = JSON.stringify(this.list());
-    for (const p of this.D.phones.open()) if (p.pylons !== undefined && p.pylons !== s) { p.pylons = s; p.link.event('pylons', { list: this.list() }); }
+    const s = JSON.stringify(this.said());
+    for (const p of this.D.phones.open()) if (p.pylons !== undefined && p.pylons !== s) { p.pylons = s; p.link.event('pylons', this.said()); }
   }
 
   /* ---------- On the Pylon in the cloud ---------- */

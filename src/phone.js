@@ -301,7 +301,7 @@ class Phone {
 // o: { name(), rows(), spaces(), task(id) (null: not one a phone may see), steps(id) (its steps, as they are), say(id, text, files), answer(id, a, name), asked(id, q): that question still waits, decline(id, q, name),
 //      pins() (those it can open; view and bytes take one's key, a.pin, for no conversation),
 //      run: { start(id, cmd, said), stop(id, force), answer(id, q, yes), out(id, cmd, said) }, stop(id), now(id, qid), seen(id), save(name, type, data) → a path, pic(id, at, n, what, big) → data URL, view(id, a), bytes(id, a) (phone-view.js), page(id, does, a) (phone-page.js), livePage(id) (the tab it may use now), far() (site-far.js), touched(tab), signAct(id, q, act) (a button of a sign-in's card), keep(device), out(device) (it disconnected itself), off(id) (an agent off the list), pushKeys(),
-//      pylons() (the user's in the cloud), pylonJoin(device, { id, room }), phonesAre(device, a) }
+//      pylons() → { list, gone } (the user's in the cloud), pylonJoin(device, { id, room }), phonesAre(device, a) }
 // 'change' (phone): it began or stopped using this Pylon.
 class Phones extends EventEmitter {
   constructor(o) {
@@ -397,7 +397,7 @@ class Phones extends EventEmitter {
     // Where its notifications go (none: it doesn't want them).
     l.handle('push', did((a) => { const was = JSON.stringify(d.push || null); d.push = a.sub ? cleanSub(a.sub) : null; if (JSON.stringify(d.push) !== was) this.o.keep(d); return !!d.push; }));
     // The user's other Pylons, for this phone to connect with by itself (phone-pylons.js); which there are comes as an event from then on.
-    l.handle('pylons', did(() => { const list = this.o.pylons(); p.pylons = JSON.stringify(list); return { list }; }));
+    l.handle('pylons', did(() => { const said = this.o.pylons(); p.pylons = JSON.stringify(said); return said; }));
     l.handle('pylon-join', did((a) => this.o.pylonJoin(d, { id: String(a.id || ''), room: String(a.room || '') })));
     l.handle('off', () => { setImmediate(() => this.o.out(d)); return true; });
     l.on('open', () => { p.last = { first: p.last.first }; p.words.clear(); this.emit('change', p); });
