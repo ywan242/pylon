@@ -16,6 +16,7 @@ const fs = require('fs');
 const os = require('os');
 const crypto = require('crypto');
 const { Link, pack, unpack } = require('./link');
+const { Tells } = require('./needs-there');
 const SCR = require('./screens');
 const { Sites } = require('./site-far');
 
@@ -56,7 +57,7 @@ class Seat {
 // o: { views(screen) → [{ wc, view, kind: 'shell' | 'page', file }] (Pylon's own, in its window), sites(screen) → websites on this Mac
 //      that it would show: [{ wc, over (the view they lie on), b, what, url }], radius(view), invoke(channel, e, cmd, arg),
 //      switched(seat, { ms, kept, late }) (how long going to a conversation took there), get(scheme, request) → Response, name(), theme(), css(), sit(seat, again) (it uses Pylon: its screen is made, or goes on), gone(seat)
-//      (disconnected), touched() (someone there did something), layout(), fresh(wc) (a layer's page loaded there), focused(on), open(url, wc), say(text), webBack(wc),
+//      (disconnected), touched() (someone there did something), layout(), backupKey(device, a) (on-server-keys.js, answer), fresh(wc) (a layer's page loaded there), focused(on), open(url, wc), say(text), webBack(wc),
 //      pageFor(url) (the page at that address, opened behind when there's none) }: all but views and sites called in the device's screen.
 // 'change' (seat): it began or stopped using this Pylon.
 class Home extends EventEmitter {
@@ -65,6 +66,7 @@ class Home extends EventEmitter {
     this.o = o;
     this.boot = crypto.randomBytes(8).toString('hex'); // views' numbers are this start's
     this.seats = new Map(); // device id → its seat
+    this.n = null; // how many things wait for the user here (needs); null: not known yet
     this.whose = new Map(); // webContents id → the seat whose screen it's in
     this.nav = new Map(); // webContents id → { n: loads so far, url }
     this.saves = new Map(); // a folder here → where on the other Mac its files go
@@ -77,6 +79,8 @@ class Home extends EventEmitter {
     setInterval(() => { const s = this.using().map((x) => x.id).join(); if (s !== this.was) { this.was = s; this.emit('change', null); } }, 15000);
   }
   using() { return [...this.seats.values()].filter((s) => s.inUse()); }
+  // How many things wait for the user here (Needs you), for the devices this Pylon isn't shown on; one that shows it hears 'badge'.
+  needs(n) { this.n = n; for (const s of this.seats.values()) s.tells.now(n); }
   seated() { return [...this.seats.values()].filter((s) => s.on); }
 
   /* ---------- Which views ---------- */
@@ -124,6 +128,8 @@ class Home extends EventEmitter {
     // (these two with no window of it open there, too)
     l.handle('report', () => this.o.report(d.name));
     l.handle('remote', (a) => this.o.remote(d.name, a && Array.isArray(a.argv) ? a.argv.slice(0, 50) : []));
+    // Its key to this Pylon's backups, on a rented machine (on-server-keys.js).
+    l.handle('backup-key', (a) => this.o.backupKey(d, a || {}));
     l.handle('put', using((a) => this.put(a)));
     l.on('event', (name, a) => { if (seat.on) seat.screen.run(() => this.got(seat, name, a || {})); });
     l.on('open', () => {
@@ -136,6 +142,7 @@ class Home extends EventEmitter {
     // Its place on the relay went (the relay lost it): made again, so the device finds it.
     l.room.on('gone', () => l.room.make(d.owner).catch(() => {}));
     seat.box = this.o.writes(d, l);
+    seat.tells = new Tells(d.key, l.room); seat.tells.n = this.n; // how many things wait for the user here, also with no window of it open there
     l.start();
     return l;
   }

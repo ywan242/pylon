@@ -58,13 +58,16 @@ const SIDES = [
 ];
 const own = new Set([...bare(main).matchAll(/(?<![\w.$])command\('([\w-]+)'/g)].map((m) => m[1])); // what main.js asks of itself
 
+// Built before their screen (docs/CLOUD-PYLON.md; its design waits for the user's yes). Out of here once a page asks for them.
+const SOON = ['account-pylons', 'account-pylons-do'];
+
 const bad = [], every = new Set();
 for (const s of SIDES) {
   const has = cases(s.fn), files = [...new Set(s.html.flatMap(scripts).concat(s.more))];
   for (const f of s.also || []) for (const x of cases(f)) has.add(x);
   const js = files.map((f) => bare(read(f)));
   const said = new Set(js.flatMap((t) => [...t.matchAll(/['"`]([a-z][\w-]*)['"`]/g)].map((m) => m[1]))); // (also a name kept in a variable first)
-  for (const x of has) { every.add(x); if (!x.startsWith('test-') && !said.has(x) && !(s.fn === 'command' && own.has(x))) bad.push(`main.js ${s.fn}() has a case '${x}' that ${s.what} never asks for`); }
+  for (const x of has) { every.add(x); if (SOON.includes(x)) { if (said.has(x)) bad.push(`${x} has its page now: take it out of SOON in scripts/check-callers.js`); continue; } if (!x.startsWith('test-') && !said.has(x) && !(s.fn === 'command' && own.has(x))) bad.push(`main.js ${s.fn}() has a case '${x}' that ${s.what} never asks for`); }
   files.forEach((f, i) => { for (const x of asked(js[i])) if (!has.has(x) && !s.more.includes(f) && !elsewhere(x, f, s)) bad.push(`${f} asks for '${x}', which ${s.fn}() in main.js doesn't have`); });
 }
 // A script that both the window and pages load asks each for its own.

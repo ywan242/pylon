@@ -172,6 +172,7 @@ function dockDot() {
   const n = needsList().length;
   DOCK.count('here', n);
   MENUBAR.show(n, atWork());
+  if (devices) devices.home.needs(n);
   if (devices) for (const s of devices.home.seated()) if (s.badge !== n) { s.badge = n; s.out('badge', { n }); }
 }
 
