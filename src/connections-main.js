@@ -1,5 +1,5 @@
 'use strict';
-const { wsOf, isEssential } = require('./connections');
+const { wsOf, isEssential, serverAt } = require('./connections');
 const { hostOf } = require('./vault');
 const SV = require('./services');
 const { PARTITION } = require('./tabs');
@@ -141,8 +141,9 @@ async function connAdd(spec) {
   delete s.token; delete s.password; delete s.username;
   if (s.kind === 'web') { const a = accountsOf().choose(s.url, { ws: wsNow(), said: s.account }); if (a) s.store = a.store; }
   delete s.account;
-  if (s.kind === 'ssh') adoptKey(s);
-  const c = conns.add(s);
+  if (s.kind === 'ssh') { serverAt(s); adoptKey(s); }
+  let c;
+  try { c = conns.add(s); } catch (e) { dropSecret(s.secretId); throw e; } // (an address that isn't one: its key isn't left in the vault)
   if (c.kind === 'ssh' && !spec.setup) checkSsh(c).catch((e) => console.error('SSH check:', e.message)); // (set up: signed in to at once, which tells the same)
   if (c.kind !== 'ssh') learnIcon(c, '').catch(() => {});
   if (!spec.setup) {
@@ -215,8 +216,8 @@ function googleGone(c) {
   try { origins.add(new URL(c.url).origin); } catch (e) { /* none */ }
   Promise.all([...origins].map((origin) => ses.clearStorageData({ origin }).catch(() => {}))).then(() => { for (const x of open) if (!x.wc.isDestroyed()) x.wc.reload(); });
 }
-// Removing a connection (from its page, or an agent's pyl remove the user approved): its sign-in, token
-// or password goes from the vault, its pages close, its memo is set aside (<id>.md.removed).
+// Removing a connection (from its page, or an agent's pyl remove the user approved): its sign-in or
+// token goes, a server's key or password stays in the vault, its pages close, its memo is set aside (<id>.md.removed).
 // slip: an agent takes back what it only just added: the user's own sign-in to the site stays.
 function removeConn(id, keep, by, slip) {
   const c = conns.get(id);
@@ -252,7 +253,7 @@ function removeConn(id, keep, by, slip) {
 async function endSsh(c) {
   const tm = terms.get(c.id);
   if (tm && tm.proc) tm.proc.kill(HANG);
-  await new Promise((r) => execFile('/usr/bin/ssh', ['-S', pylon.sockOf(c), '-O', 'exit', pylon.target(c)], { timeout: 8000 }, () => r()));
+  await new Promise((r) => execFile('/usr/bin/ssh', ['-S', pylon.sockOf(c), '-O', 'exit', ...pylon.sshTo(c)], { timeout: 8000 }, () => r()));
 }
 // A key no connection uses any more goes from the vault; one another still uses stays.
 function dropSecret(sid) {

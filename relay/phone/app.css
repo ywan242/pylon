@@ -110,6 +110,7 @@ h2.g.first { padding-top: 4px; }
 .cv .list-in { display: contents; }
 .say:empty:not([style*="min-height"]) { display: none; }
 .you { align-self: flex-end; max-width: 84%; padding: 9px 14px; border-radius: 16px; background: var(--bg-soft); box-shadow: inset 0 0 0 1px var(--line); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.you .fm-fold { float: right; margin: -1px -6px 0 8px; } .you .fm-cut { line-height: inherit; }
 .you small { display: block; color: var(--text-dim); font-size: 13px; line-height: 18px; }
 .yf { align-self: flex-end; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; max-width: 84%; }
 .yf + .you, .you + .r1, .yf + .r1 { margin-top: -12px; }
@@ -124,6 +125,7 @@ h2.g.first { padding-top: 4px; }
 .say > *, .rich > * { margin: 0 0 10px; } .say > :last-child, .rich > :last-child { margin-bottom: 0; }
 .say ul, .say ol, .rich ul, .rich ol { padding-left: 22px; } .say li, .rich li { margin: 4px 0; }
 .say b, .rich b { font-weight: 600; }
+blockquote { padding-left: 14px; border-left: 3px solid var(--line-strong, var(--line)); color: var(--text-dim); } blockquote > * { margin: 0 0 10px; } blockquote > :last-child { margin-bottom: 0; }
 .say a, .rich a { color: var(--link); text-decoration: none; }
 .say code, .rich code { font: 14px/20px var(--mono); background: var(--bg-soft); border-radius: 5px; padding: 1px 5px; }
 .mdpre { font: 13px/19px var(--mono); background: var(--bg-soft); border-radius: 12px; padding: 12px 14px; overflow-x: auto; white-space: pre; }

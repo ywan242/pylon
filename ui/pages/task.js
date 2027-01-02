@@ -10,6 +10,7 @@ const T = {
   from: null, // the step its page begins with (stepsHtml); null: to be chosen
   member: null, // the crew member whose view is open (its name), or null for the task
   id: params.get('id'), task: null, ready: null,
+  going: [], // messages on their way: { id, text, files, at }
   card: null, cardKey: '', qs: new Map(), vals: new Map(), sent: new Set(), // the card that's open; by card: what's ticked, what's typed in its fields, those answered
   recent: [], start: null, expanded: new Set(), groups: new Set(), cmds: new Set(), shots: {}, opt: 0, saidNo: false,
   pane: { open: null, pick: '', sent: '', earlier: false, find: '', mine: '', hands: null }, built: '', expand: false, fopen: true, fneeds: false,
@@ -356,8 +357,16 @@ async function openThing(b) {
 const face = (w) => `<span class="ui-face" data-n="${w.n ? (w.n - 1) % 5 + 1 : 0}" aria-hidden="true">${esc((String(w.name).match(/[\p{L}\p{N}]/u) || ['?'])[0].toUpperCase())}</span>`;
 const byHtml = (w, h) => (w && h ? `<div class="by"><span class="byn">${face(w)}${esc(w.name)}</span>${h}</div>` : h);
 const sameOne = (a, b) => ((a || {}).id || '') === ((b || {}).id || '');
+// The words of one that waits: a very long one folded, as an agent's message is.
+function waitWords(m, words) {
+  const key = 'q' + m.id, at = `data-msg="${esc(key)}"`;
+  if (!words && !m.re) return '';
+  if (!isLong(words, WAIT_LINES)) return `<div class="you">${youOn(m.re)}${esc(words)}</div>`;
+  const open = T.msgs.has(key), g = gist(words), arrow = `<button type="button" class="fm-fold" ${at} aria-expanded="${open}" aria-label="${open ? 'Fold' : 'Show all'}">${FAM_ICON.down}</button>`;
+  return `<div class="you wfold" data-mkey="${esc(key)}">${youOn(m.re)}${arrow}${open ? esc(words) : `<p class="fm-cut" ${at}>${esc(g.first)}${g.rest ? ` <span>${esc(g.rest)}</span>` : ''}</p>`}</div>`;
+}
 // Under a message that waits: after whose turn. It's never sent into someone else's.
-const queuedFoot = (m, t) => (t.ai ? `Waits for ${esc(t.ai.name)}` : sameOne(m.who, t.turnOf) ? 'Queued' : `Queued after ${t.turnOf ? `${esc(t.turnOf.name)}’s` : 'yours'}`) + (m.fixed || m.who || t.turnOf ? '' : `<button class="ui-button quiet sm" data-sendnow="${esc(m.id)}">Send now</button>`);
+const queuedFoot = (m, t) => (t.ai ? `Waits for ${esc(t.ai.name)}` : sameOne(m.who, t.turnOf) ? 'Queued' : `Queued after ${t.turnOf ? `${esc(t.turnOf.name)}’s` : 'yours'}`) + (m.fixed || m.who || t.turnOf ? '' : `<button class="ui-button quiet sm" data-sendnow="${esc(m.id)}">Send now</button>`) + (mayTake(m) ? `<button class="ui-button quiet sm" data-takeback="${esc(m.id)}">Take back</button>` : '');
 function youFiles(list, i) {
   if (!list || !list.length) return '';
   return `<div class="youfiles"${i === undefined ? '' : ` data-i="${i}"`}>${list.map((p) => {
@@ -645,8 +654,9 @@ api.on('off', (d) => {
   renderTask();
 });
 for (const ev of ['online', 'offline']) addEventListener(ev, () => { if (T.task && (T.task.queue || []).some((m) => m.out)) renderTask(); });
+const GOING_MS = 500; // a message on its way shows after this long: most are there by then
 // A message to an agent on a Mac that isn't there, not gone yet.
-const outHtml = (m, t, says = waitSays(m, offWords(t))) => `<div class="queued" data-wait="q${esc(m.id)}">${youFiles(m.files)}${m.comments ? partsHtml(m.comments) : m.text ? `<div class="you">${esc(m.text)}</div>` : ''}<div class="qfoot">${m.out === 'going' ? 'Sending' : `${esc(says.text)}${says.act === 'copy' ? `<button class="ui-button quiet sm" data-waitcopy="${esc(m.id)}">Copy</button>` : `<button class="ui-button quiet sm" data-takeback="${esc(m.id)}">Take back</button>`}`}</div></div>`;
+const outHtml = (m, t, says = waitSays(m, offWords(t))) => `<div class="queued" data-wait="q${esc(m.id)}">${youFiles(m.files)}${m.comments ? partsHtml(m.comments) : waitWords(m, m.text)}<div class="qfoot">${m.out === 'going' ? 'Sending' : `${esc(says.text)}${says.act === 'copy' ? `<button class="ui-button quiet sm" data-waitcopy="${esc(m.id)}">Copy</button>` : `<button class="ui-button quiet sm" data-takeback="${esc(m.id)}">Take back</button>`}`}</div></div>`;
 function doingRow(t) {
   if (t.waitsFor) return `<div class="cline wait"><span class="ui-dot"></span><span>Waiting for ${esc(t.waitsFor)}</span>${t.there ? '' : '<button class="fm-word" data-act="stop">Stop</button>'}</div>`;
   const D = T.doing, l = runningOf(t), open = D.open;
@@ -1238,7 +1248,8 @@ function drawTask() {
   // From other agents, only to know: read with its next turn (src/news.js).
   for (const m of t.news || []) h += msgHtml(m, m.from, 'q' + m.id, { queued: m.id, later: true });
   // Sent while it worked: waiting for the turn to end (or Send now).
-  for (const m of t.queue || []) h += m.from ? msgHtml(m, m.from, 'q' + m.id, { queued: m.id }) : m.out ? outHtml(m, t) : m.comments ? byHtml(m.who, partsHtml(m.comments, m.id)) : `<div class="queued" data-wait="q${esc(m.id)}">${byHtml(m.who, youFiles(m.files) + (m.text || m.re ? `<div class="you">${youOn(m.re)}${esc(m.safe || m.text)}</div>` : ''))}<div class="qfoot">${queuedFoot(m, t)}</div></div>`;
+  for (const m of t.queue || []) h += m.from ? msgHtml(m, m.from, 'q' + m.id, { queued: m.id }) : m.out ? outHtml(m, t) : m.comments ? byHtml(m.who, partsHtml(m.comments, m.id)) : `<div class="queued" data-wait="q${esc(m.id)}">${byHtml(m.who, youFiles(m.files) + waitWords(m, m.safe || m.text))}<div class="qfoot">${queuedFoot(m, t)}</div></div>`;
+  for (const m of T.going) if (Date.now() - m.at >= GOING_MS - 20) h += outHtml({ id: m.id, text: m.text, files: m.files.map((f) => f.path), out: 'going' }, t);
   // What it shows: each turn's are under that turn's answer (its 'files' step). A task that
   // hasn't had a turn since turns kept them (no turnAt): all its files under the last answer.
   if (t.files && t.files.length && !working && !t.turnAt && t.kind !== 'agent') h += outFiles(t.files, kbOf);
@@ -1746,7 +1757,7 @@ document.addEventListener('click', async (e) => {
   }
   if ((b = el('[data-part]'))) { call('comment-show', { task: T.id, id: b.dataset.part }).then((r) => { if (r && r.tab) { paneShow(r.tab); renderTask(); reload(); } }).catch(() => {}); return; }
   if ((b = el('[data-waitcopy]'))) { const m = (T.task.queue || []).find((x) => x.id === b.dataset.waitcopy); if (m) { navigator.clipboard.writeText(m.text || ''); toast('Copied'); } return; }
-  if ((b = el('[data-takeback]'))) { b.disabled = true; call('task-take-back', { id: T.id, qid: b.dataset.takeback }).then(async (m) => { for (const f of (m && m.files) || []) { try { T.att.push(await call('attach-add', { path: f })); } catch (e) { /* gone */ } } const r = $('replyText'); if (m && r) { r.value = [r.value.trim(), m.text].filter(Boolean).join('\n'); grow(r); sendState(r); r.focus(); } return m; }).catch(() => null).then(async (m) => { await loadTask(); const Q = m && (m.picked || []).length && T.q && T.q.q.id === m.q && T.q.q.multi && T.q; if (Q) { Q.q.options.forEach((o, i) => { if (m.picked.includes(o.label)) Q.on.add(i); }); markQ(); } }); return; }
+  if ((b = el('[data-takeback]'))) { b.disabled = true; call('task-take-back', { id: T.id, qid: b.dataset.takeback }).then(async (m) => { for (const f of (m && m.files) || []) { try { T.att.push(await call('attach-add', { path: f })); } catch (e) { /* gone */ } } const r = $('replyText'); if (m && r) { r.value = [r.value.trim(), m.text].filter(Boolean).join('\n'); grow(r); sendState(r); r.focus(); } return m; }).catch(() => null).then(async (m) => { await loadTask(); if (!m) toast('It went already'); const Q = m && (m.picked || []).length && T.q && T.q.q.id === m.q && T.q.q.multi && T.q; if (Q) { Q.q.options.forEach((o, i) => { if (m.picked.includes(o.label)) Q.on.add(i); }); markQ(); } }); return; }
   if ((b = el('[data-sendnow]'))) { b.disabled = true; T.stick = true; call('task-send-now', { id: T.id, qid: b.dataset.sendnow }).catch(() => { b.disabled = false; }).then(loadTask); return; }
   if ((b = el('[data-cstop]'))) { const [item, id] = b.dataset.cstop.split('|'); b.disabled = true; call('design-change-stop', { item, id }).then(reload); return; }
   if ((b = el('[data-cundo]'))) { const [item, id] = b.dataset.cundo.split('|'); b.disabled = true; call('design-change-undo', { item, id, msg: Number(b.dataset.msg) }).then(() => { toast('Undone'); reload(); }).catch(reload); return; }
@@ -1783,6 +1794,14 @@ document.addEventListener('click', async (e) => {
   else if (act === 'first-conns') call('choose-conns');
   else if (act === 'attach') pickFiles();
 });
+// It didn't go: it's in the box again, over what was written since.
+const boxAgain = (text, files) => { // (one that didn't go)
+  const r = $('replyText');
+  T.att = files.concat(T.att);
+  if (!r) T.draft = [text, T.draft].filter(Boolean).join('\n');
+  else { r.value = [text, r.value].filter(Boolean).join('\n'); r.dispatchEvent(new Event('input', { bubbles: true })); grow(r); }
+  drawAtt();
+};
 // Sent: the box is empty and one line high again.
 const emptyBox = (id) => {
   const b = $(id), bar = b && b.closest('.bar2'), h = bar ? bar.offsetHeight : 0, sc = $('scroller'), top = sc ? sc.scrollTop : 0;
@@ -1828,9 +1847,18 @@ document.addEventListener('submit', async (e) => {
     await loadTask();
     return;
   }
-  try { await call('task-reply', { id: T.id, text, files: T.att.map((f) => f.path) }); } catch (err) { return; }
+  // The box is free at once: to another Mac it takes a while, and what's written meanwhile is the next message.
+  // (Until it's through it stays in what's kept of the box: this page may close.)
+  const files = T.att, g = { id: `g${Date.now()}`, text, files, at: Date.now() }, over = () => { clearTimeout(g.t); T.going = T.going.filter((x) => x !== g); };
   T.att = [];
+  T.going.push(g);
   emptyBox('replyText');
+  keepDraft(true);
+  if (files.length) drawAtt();
+  g.t = setTimeout(() => { T.stick = true; renderTask(); }, GOING_MS);
+  try { await call('task-reply', { id: T.id, text, files: files.map((f) => f.path) }); } catch (err) { over(); boxAgain(text, files); keepDraft(true); renderTask(); toast(String((err && err.message) || err)); return; }
+  over();
+  keepDraft(true);
   T.saidNo = false;
   T.stick = true;
   await loadTask();
@@ -2103,18 +2131,21 @@ const typingBox = () => $('replyText');
 const DRAFT_BY = Math.random().toString(36).slice(2); // this page
 let draftWas = '', draftSoon = null, draftIn = false, draftLate = false, draftN = 0; // draftIn: what was kept is in the box, so from now on the box says it
 const draftSays = (text, files) => JSON.stringify({ text, files: files.map((f) => f.path) });
-function keepDraft() {
+const withGoing = (text) => T.going.map((g) => g.text).concat(text).filter(Boolean).join('\n');
+// atOnce: a message goes, or went.
+function keepDraft(atOnce) {
   const b = typingBox();
-  if (!draftIn || !b) return;
-  const now = draftSays(b.value, T.att);
-  T.draft = b.value;
-  if (now === draftWas) return;
+  if (!draftIn || (!b && !atOnce)) return;
+  if (b) T.draft = b.value;
+  const now = draftSays(withGoing(T.draft || ''), T.going.flatMap((g) => g.files).concat(T.att));
+  if (now === draftWas && !(atOnce && draftSoon)) return;
   draftWas = now; clearTimeout(draftSoon);
   const go = () => { draftSoon = null; api.invoke('draft-keep', Object.assign(JSON.parse(now), { by: DRAFT_BY })).catch(() => {}); };
-  if (!b.value && !T.att.length) go(); else draftSoon = setTimeout(go, 300);
+  if (atOnce || (!b.value && !T.att.length)) go(); else draftSoon = setTimeout(go, 300);
 }
 async function otherDraft() {
   if (!draftIn) { draftLate = true; return; }
+  if (T.going.length) return; // (said again once it's through)
   const n = ++draftN, kept = await api.invoke('draft-kept').catch(() => undefined);
   if (kept === undefined || n !== draftN || draftSoon) return; // (written in here since: that's the one now)
   const { text, files } = kept || { text: '', files: [] }, now = draftSays(text, files), box = typingBox();
@@ -2126,7 +2157,7 @@ async function otherDraft() {
   if (other) drawAtt(); else if (box) sendState(box);
 }
 api.on('draft', (d) => { if (d && d.id === T.id && d.by !== DRAFT_BY) otherDraft(); });
-window.pylonDraft = () => (typingBox() ? typingBox().value : T.draft || '');
+window.pylonDraft = () => withGoing(typingBox() ? typingBox().value : T.draft || '');
 async function takeDraft() {
   const [held, kept] = await Promise.all([call('draft-held').catch(() => ''), call('draft-kept').catch(() => null)]);
   const text = held || (kept && kept.text) || '';

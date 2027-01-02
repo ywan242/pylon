@@ -239,16 +239,19 @@ async function svgOf(w, b, full) {
 const KEEP = '<style>*,*::before,*::after{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}</style>';
 const keepColors = (html) => (/<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (h) => h + KEEP) : KEEP + html);
 
+const PAGE_MAX = 19200; // CSS px: 200 in
 // Every artboard as one PDF: a page per artboard, each page that artboard's size, text kept as text.
 async function pdfOf(store, item, boards, csp) {
   const { BrowserWindow } = require('electron');
   const sizes = [];
   for (const b of boards) { const { w, full } = await load(store.shown(item, b.id), b, csp); sizes.push(full); w.destroy(); }
   const attr = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+  // A PDF's page is 200 inches tall at most: a taller artboard goes on over the next page.
+  const pages = boards.flatMap((b, i) => Array.from({ length: Math.ceil(sizes[i] / PAGE_MAX) || 1 }, (_, n) => ({ b, full: sizes[i], y: n * PAGE_MAX, h: Math.min(PAGE_MAX, sizes[i] - n * PAGE_MAX) })));
   const html = '<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;padding:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
-    boards.map((b, i) => `@page p${i}{size:${b.w}px ${sizes[i]}px;margin:0}.p${i}{page:p${i};width:${b.w}px;height:${sizes[i]}px}`).join('') +
-    '.pg{display:block;overflow:hidden;break-after:page}.pg:last-child{break-after:auto}iframe{display:block;border:0;width:100%;height:100%}</style></head><body>' +
-    boards.map((b, i) => `<div class="pg p${i}"><iframe sandbox="" srcdoc="${attr(keepColors(store.shown(item, b.id)))}"></iframe></div>`).join('') + '</body></html>';
+    pages.map((p, i) => `@page p${i}{size:${p.b.w}px ${p.h}px;margin:0}.p${i}{page:p${i};width:${p.b.w}px;height:${p.h}px}`).join('') +
+    '.pg{display:block;overflow:hidden;break-after:page}.pg:last-child{break-after:auto}iframe{display:block;border:0;width:100%}</style></head><body>' +
+    pages.map((p, i) => `<div class="pg p${i}"><iframe sandbox="" style="height:${p.full}px;margin-top:${-p.y}px" srcdoc="${attr(keepColors(store.shown(item, p.b.id)))}"></iframe></div>`).join('') + '</body></html>';
   const w = new BrowserWindow({ show: false, width: Math.max(...boards.map((b) => b.w)), height: 900, webPreferences: { sandbox: true, partition: 'pyl-design-render' } });
   try {
     await loadHtml(w, csp(html));

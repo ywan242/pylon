@@ -396,31 +396,78 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
 
   const stays = (t) => new ToolError(`The page asks before it's left, as what was changed on it isn't saved: it's still ${where(t)}. Save it first, or leave it anyway with --leave.`);
   async function navigate(t, url) {
-    const h = t.history();
-    t.stayed = false;
-    if (url === 'back') { if (!h.canGoBack()) throw new ToolError('There is no page to go back to.'); h.goBack(); }
-    else if (url === 'forward') { if (!h.canGoForward()) throw new ToolError('There is no page to go forward to.'); h.goForward(); }
-    else if (url === 'reload') t.wc.reload();
+    let sent = '';
+    t.stayed = false; // (what an earlier try said about staying isn't about this one)
+    if (url === 'back') { if (!t.step(-1)) throw new ToolError('There is no page to go back to.'); }
+    else if (url === 'forward') { if (!t.step(1)) throw new ToolError('There is no page to go forward to.'); }
+    else if (url === 'reload') t.reload();
     else {
-      if (internal(normalize(url))) throw new ToolError('That is one of the browser’s own pages. Agents can’t open them; the user can, from the sidebar.');
-      if (!/^(https?:|about:blank$)/i.test(normalize(url))) throw new ToolError('Only http and https addresses open here.');
-      // Done when it has loaded, or shortly after its document is ready (some pages never finish).
-      const was = t.url, at = Date.now();
-      const going = t.go(normalize(url));
-      await sleep(150);
-      const r = await Promise.race([going.then(() => 'done'), t.waitLoad(25000).then((ok) => (ok ? 'ready' : 'slow'))]);
-      if (r === 'slow') return txt(`${normalize(url)} hasn't answered after 25 s${t.url === was && was ? `; the tab still shows ${was}` : `: ${where(t)}`}. It may still come: wait, then read.`);
-      if (t.stayed) throw stays(t);
-      // A file, or an answer with no page: the tab stays where it was.
-      const err = await Promise.race([going, sleep(300)]);
-      if (err && !t.error && t.url === was && !t.wc.isLoadingMainFrame()) {
-        const d = t.got && t.got.at >= at ? t.got : null;
-        return txt(`${d ? `That address is a file, not a page: ${d.name} is downloading to the user's Downloads folder (${d.path})` : 'That address answered with no page to show'}. The tab is ${was ? `still on ${where(t)}` : 'still empty'}.`);
+      const target = normalize(url);
+      if (internal(target)) throw new ToolError('That is one of the browser’s own pages. Agents can’t open them; the user can, from the sidebar.');
+      if (!/^(https?:|about:blank$)/i.test(target)) throw new ToolError('Only http and https addresses open here.');
+      const at = Date.now(), wc = t.wc, address = new URL(target).href;
+      // loadURL may settle at the first document, or abort on a script redirect.
+      // Wait for the latest main document, with one deadline for the whole chain.
+      let committed = false, ready = 0, finished = 0, failed, delay = 0;
+      const start = (e, u, same, main) => {
+        if ((e.isMainFrame ?? main) && !(e.isSameDocument ?? same)) {
+          committed = false;
+          ready = finished = 0;
+        }
+      };
+      const events = {
+        'did-start-navigation': start,
+        'did-navigate': () => { committed = true; },
+        'did-navigate-in-page': (e, u, main) => {
+          if ((e.isMainFrame ?? main) && u === address && !committed) { committed = true; finished = Date.now(); delay = 0; }
+        },
+        'dom-ready': () => { if (committed) ready = Date.now(); },
+        'did-finish-load': () => {
+          if (!committed) return;
+          const stamp = finished = Date.now();
+          delay = 1200;
+          // Keep the longer window for scripted interstitials and timed
+          // redirects. A refresh without a destination just reloads this page.
+          t.evalIsolated(`(() => {
+            const meta = document.querySelector('meta[http-equiv="refresh" i]');
+            if (meta && /url\\s*=/i.test(meta.content)) return true;
+            if (!document.scripts.length) return false;
+            if ((document.body?.innerText || '').trim().length < 160) return true;
+            return Array.from(document.scripts).some(s => !s.src && s.textContent.length < 4096 &&
+              /location\\s*(?:\\.\\s*(?:replace|assign|href)|=)/.test(s.textContent) && s.textContent.includes('setTimeout'));
+          })()`, 'pylon-tools').then((slow) => {
+            if (!slow && finished === stamp) delay = 150;
+          }).catch(() => {});
+        },
+      };
+      for (const [event, fn] of Object.entries(events)) wc.on(event, fn);
+      try {
+        t.go(target).then((err) => { failed = err; }, (err) => { failed = err; });
+        const mine = t.navigation;
+        for (;;) {
+          if (wc.isDestroyed() || mine !== t.navigation) throw new ToolError('Another navigation interrupted this one. Check which page opened before going on.');
+          if (t.stayed) throw stays(t);
+          if (t.error) break;
+          const now = Date.now();
+          // Allow a short delayed redirect. Keep the two-second DOM-ready
+          // fallback for pages whose frames never finish loading.
+          if (committed && (finished ? now - finished >= delay : ready && now - ready >= 2000)) break;
+          if (failed && !committed && !wc.isLoadingMainFrame() && now - at >= 300) {
+            const d = t.got && t.got.at >= at ? t.got : null;
+            if (!d) throw new ToolError('That address opened no page. The tab did not change.');
+            return txt(`That address is a file, not a page: ${d.name} is downloading to the user's Downloads folder (${d.path}). The tab is still on ${where(t)}.`);
+          }
+          if (now - at >= 25000) throw new ToolError('The page is still loading after 25 s. Wait, then read it again.');
+          await sleep(50);
+        }
+      } finally {
+        for (const [event, fn] of Object.entries(events)) wc.off(event, fn);
       }
+      if (!t.error && !t.private && t.url !== address) sent = ' (sent on from the requested address)';
     }
     if (['back', 'forward', 'reload'].includes(url)) { await sleep(150); await t.waitLoad(20000); if (t.stayed) throw stays(t); }
-    if (t.error) return txt(`Could not open ${t.error.url}: ${t.error.desc} (${t.error.code}).`);
-    return txt(`Loaded ${where(t)}${t.status ? `\nHTTP ${t.status}${t.statusText ? ' ' + t.statusText : ''}` : ''}${siteMemory(t)}`);
+    if (t.error) throw new ToolError(`Could not open ${t.error.url}: ${t.error.desc} (${t.error.code}).`);
+    return txt(`Loaded ${where(t)}${sent}${t.status ? `\nHTTP ${t.status}${t.statusText ? ' ' + t.statusText : ''}` : ''}${siteMemory(t)}`);
   }
 
   async function httpRequest(a) {

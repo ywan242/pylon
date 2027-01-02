@@ -10,7 +10,9 @@ const path = require('path');
 const { EventEmitter } = require('events');
 
 const SELF = '.pylon';
-const slug = (s) => String(s || '').trim().replace(/[\\/:*?"<>|#^[\]]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Untitled';
+const slug = (s) => String(s || '').trim().replace(/[\\/:*?"<>|#^[\]]+/g, ' ').replace(/\s+/g, ' ').replace(/^[. ]+/, '').slice(0, 80).trim() || 'Untitled'; // (a name that starts with a dot is hidden)
+// A folder, or one in another: "Work/Plans".
+const folders = (s) => path.join(...String(s || '').split('/').map((x) => x.trim()).filter((x) => x && !/^\.+$/.test(x)).map(slug));
 const YOU = 'You';
 
 class Notes extends EventEmitter {
@@ -42,13 +44,13 @@ class Notes extends EventEmitter {
   // agent's edit waits for the user.
   list() {
     const out = [];
-    const walk = (d, depth) => {
+    const walk = (d) => {
       let names = [];
       try { names = fs.readdirSync(d, { withFileTypes: true }); } catch (e) { return; }
       for (const n of names) {
         if (n.name.startsWith('.')) continue;
         const p = path.join(d, n.name);
-        if (n.isDirectory() && depth < 3) walk(p, depth + 1);
+        if (n.isDirectory()) walk(p);
         else if (n.isFile() && /\.md$/i.test(n.name)) {
           const rel = path.relative(this.dir, p);
           let text = '', st;
@@ -60,18 +62,28 @@ class Notes extends EventEmitter {
         }
       }
     };
-    walk(this.dir, 0);
+    walk(this.dir);
     return out.sort((a, b) => b.at - a.at);
   }
   // A note by its path, its file name, or its title (as agents name them).
   resolve(name) {
     const q = String(name || '').trim();
     if (!q) return null;
-    for (const rel of [q, q + '.md']) { try { if (fs.statSync(this.full(rel)).isFile()) return rel; } catch (e) { /* not that */ } }
-    const all = this.list(), low = q.toLowerCase().replace(/\.md$/, '');
-    const hit = all.find((n) => n.title.toLowerCase() === low) || all.find((n) => path.basename(n.rel, '.md').toLowerCase() === low)
-      || all.find((n) => n.title.toLowerCase().startsWith(low));
-    return hit ? hit.rel : null;
+    const hits = this.matches(q);
+    return hits.length ? hits[0] : null;
+  }
+  // All it could be: one path ("Work/Plan", "Plan.md", a whole one, "./Plan.md"), else those of that title or
+  // file name (the one at the top first), else whose title begins so.
+  matches(name) {
+    let q = String(name || '').trim();
+    if (q.startsWith(this.dir + path.sep) || /^\.\//.test(q)) q = path.relative(this.dir, path.resolve(this.dir, q));
+    if (!q) return [];
+    const all = this.list(), same = (x) => String(x).normalize('NFC').toLowerCase(), low = same(q).replace(/\.md$/, ''), one = /[/]|\.md$/i.test(q);
+    for (const is of [(n) => n.rel === q || (one && n.rel === q + '.md'), (n) => one && same(n.rel) === low + '.md', (n) => same(n.title) === low || same(path.basename(n.rel, '.md')) === low, (n) => same(n.title).startsWith(low)]) {
+      const l = all.filter(is).map((n) => n.rel);
+      if (l.length) return l.sort((a, b) => (same(b) === low + '.md') - (same(a) === low + '.md'));
+    }
+    return [];
   }
   read(rel) { return fs.readFileSync(this.full(rel), 'utf8'); }
   get(rel) {
@@ -133,7 +145,7 @@ class Notes extends EventEmitter {
   // A new note: "<folder>/<title>.md", starting with its title as a heading.
   create(title, folder, body, by, cause) {
     const t = slug(title);
-    const dir = folder ? slug(folder) : '';
+    const dir = /[^/.\s]/.test(String(folder || '')) ? folders(folder) : '';
     let rel = path.join(dir, t + '.md');
     for (let n = 2; fs.existsSync(path.join(this.dir, rel)); n++) rel = path.join(dir, `${t} ${n}.md`);
     const text = /^#\s/.test(String(body || '').trimStart()) ? String(body) : `# ${String(title || 'Untitled').trim() || 'Untitled'}\n\n${body ? String(body).trim() + '\n' : ''}`;
@@ -154,14 +166,15 @@ class Notes extends EventEmitter {
     this.emit('change', rel);
     this.happened('note.deleted', rel, by, cause, was);
   }
+  // (Letters with their accents as one or as two, as a Mac may store them: the same.)
   search(words) {
-    const q = String(words || '').toLowerCase().split(/\s+/).filter(Boolean);
+    const q = String(words || '').normalize('NFC').toLowerCase().split(/\s+/).filter(Boolean);
     if (!q.length) return [];
     return this.list().map((n) => {
-      const text = this.read(n.rel).toLowerCase();
-      if (!q.every((w) => text.includes(w) || n.title.toLowerCase().includes(w))) return null;
+      const own = this.read(n.rel).normalize('NFC'), text = own.toLowerCase(), title = n.title.normalize('NFC').toLowerCase();
+      if (!q.every((w) => text.includes(w) || title.includes(w))) return null;
       const at = text.indexOf(q[0]);
-      return Object.assign({}, n, { hit: this.read(n.rel).slice(Math.max(0, at - 60), at + 120).replace(/\s+/g, ' ').trim() });
+      return Object.assign({}, n, { hit: own.slice(Math.max(0, at - 60), at + 120).replace(/\s+/g, ' ').trim() });
     }).filter(Boolean);
   }
   // Changes made outside Pylon (another editor, or an agent writing the file itself).

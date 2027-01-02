@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { clipboard, dialog, shell, Menu, nativeImage, app, session } = require('electron');
 const SV = require('./services');
-const { wsOf } = require('./connections');
+const { wsOf, serverAt } = require('./connections');
 const os = require('os');
 const KEEP = require('./keep');
 const SCR = require('./screens');
@@ -47,7 +47,7 @@ const { hang: HANG } = require('./terminal');
 //   mail-main: googleView googleDo mailNow
 //   main: settings apps workspaces conns pylon vault devices improve visits cards setup conf mcp updater setupAsks
 //   media-main: crewOn
-//   messages-main: sendNow stopTask replyTask THINGS thingKey linkedDesign answerTask
+//   messages-main: sendNow takeWaiting stopTask replyTask THINGS thingKey linkedDesign answerTask
 //   oldchanges-main: hostId homeTask askOf sendAsks oldReply oldChange undoChange oldStop
 //   paykey-main: keyWaits payWaits billingFrom
 //   phone-main: PAGES_SEEN
@@ -81,7 +81,7 @@ let prefs, bare, setSideHidden, openSettings, welcomeStart, inWelcome, usageTold
   devices, attachInfo, taskDrawn, paneKept, paneTab, pageBounds, placePane, placeFloat, stack, placeVbar, paneNow, paneSite,
   keysHere, usedThere, sendAway, awayWins, ownBeside, agentSystem, agentMemPath, agentFiles, projectView, projectAdd,
   projectFile, products, productOpen, productFix, improve, ofPylon, projectBack, projectRestore, shareSet, inviteCopy, memWatch,
-  memPlain, memRead, memOurs, memWrite, cleanFrame, kindOf, commentToggle, file, taskUses, sendNow, visits, stopTask, crewOn,
+  memPlain, memRead, memOurs, memWrite, cleanFrame, kindOf, commentToggle, file, taskUses, sendNow, takeWaiting, visits, stopTask, crewOn,
   attachMove, screenKeep, replyTask, tabManual, attachSave, inAtt, IMG_EXT, THUMBS, attachedOf, soundOf, rawUrl, theirsPic,
   THINGS, asks, thingKey, theirsOpen, shelfOpen, openThing, attachThumb, fileUrl, fileView, keyWaits, answeredHere, answer,
   payWaits, cards, billingFrom, sheetSays, shareNow, sheetsConn, shareCommand, sheetPath, openConn, openSheet, sheetOp,
@@ -118,7 +118,7 @@ function take(o) {
     projectAdd = projectAdd, projectFile = projectFile, products = products, productOpen = productOpen, productFix = productFix,
     improve = improve, ofPylon = ofPylon, projectBack = projectBack, projectRestore = projectRestore, shareSet = shareSet,
     inviteCopy = inviteCopy, memWatch = memWatch, memPlain = memPlain, memRead = memRead, memOurs = memOurs, memWrite = memWrite,
-    cleanFrame = cleanFrame, kindOf = kindOf, commentToggle = commentToggle, file = file, taskUses = taskUses, sendNow = sendNow,
+    cleanFrame = cleanFrame, kindOf = kindOf, commentToggle = commentToggle, file = file, taskUses = taskUses, sendNow = sendNow, takeWaiting = takeWaiting,
     visits = visits, stopTask = stopTask, crewOn = crewOn, attachMove = attachMove, screenKeep = screenKeep,
     replyTask = replyTask, tabManual = tabManual, attachSave = attachSave, inAtt = inAtt, IMG_EXT = IMG_EXT, THUMBS = THUMBS,
     attachedOf = attachedOf, soundOf = soundOf, rawUrl = rawUrl, theirsPic = theirsPic, THINGS = THINGS, asks = asks,
@@ -289,11 +289,7 @@ async function pageCommand(t, cmd, arg) {
         if (!/^https?:\/\/[^\s]+$/i.test(u)) throw new Error('Give the API’s base URL, like https://api.example.com/v1.');
         conns.update(c.id, { baseUrl: u });
       } else {
-        const host = String(a.host || '').trim();
-        if (!/^[a-z0-9._-]+$/i.test(host)) throw new Error('Give the SSH host, like 10.0.4.21 or prod.example.com.');
-        const port = Number(a.port || 22);
-        if (!(port > 0 && port < 65536)) throw new Error('The port is a number from 1 to 65535.');
-        const user = String(a.user || '').trim();
+        const { host, user, port } = serverAt(a);
         if (host !== c.host || user !== (c.user || '') || port !== (c.port || 22)) {
           // The session to the old address ends (before the address changes: its socket is named by it).
           await endSsh(c);
@@ -318,7 +314,7 @@ async function pageCommand(t, cmd, arg) {
       if (!c || c.kind !== 'ssh') throw new Error('No such SSH connection');
       if (!a.password) { conns.update(c.id, { passwordId: '' }); return connView(c.id); }
       if (!vault.available()) throw new Error('Keeping a password needs the macOS Keychain, which isn’t available.');
-      const user = String(a.username || c.user || '').trim();
+      const { user } = serverAt({ host: c.host, user: a.username || c.user });
       const item = vault.add('login', { username: user, password: String(a.password) }, { site: c.host, title: `${user ? user + '@' : ''}${c.host} (SSH)` });
       conns.update(c.id, Object.assign({ passwordId: item.id }, !c.user && user ? { user } : {}));
       sendPages('vault', vault.forUser());
@@ -430,7 +426,7 @@ async function pageCommand(t, cmd, arg) {
       const p = paneNow() || (paneSite() || {}).t;
       if (!p || p.id !== a.tab) return false;
       if (a.what === 'back') p.step(-1);
-      if (a.what === 'reload') { if (p.wc.isLoading()) p.wc.stop(); else p.wc.reload(); }
+      if (a.what === 'reload') p.reload(true);
       keysHere(p);
       return true;
     }
@@ -559,18 +555,20 @@ async function pageCommand(t, cmd, arg) {
     }
     case 'task-send-now': return sendNow(String(a.id), String(a.qid));
     // A message to an agent on a Mac that's off, taken back into the box.
-    case 'task-take-back': { const x = conns.task(String(a.id)); return x && x.there ? visits.takeBack(x, String(a.qid)) : null; }
+    case 'task-take-back': return takeWaiting(String(a.id), String(a.qid));
     case 'task-stop': return stopTask(String(a));
     // The user talking to one crew member from its view on the task page.
     case 'crew-talk': return crewOn().talk(String(a.id), String(a.name || ''), String(a.text || ''));
     case 'task-reply': {
       const task = conns.task(a.id);
       if (!task) throw new Error('No such task');
-      const files = attachMove(task, a.files);
+      const given = Array.isArray(a.files) ? a.files : [], files = attachMove(task, a.files);
       const text = String(a.text || '').trim();
       if (!text && !files.length) return false;
       screenKeep(task, text);
-      return replyTask(task, text, files);
+      const went = await replyTask(task, text, files);
+      if (DRAFTS.sent(task.id, text, given)) sendPages('draft', { id: task.id, by: '' });
+      return went;
     }
     case 'tab-manual': return tabManual(a);
     // Files for a task's message: dropped or pasted (a path, or the bytes), or picked.

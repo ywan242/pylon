@@ -100,7 +100,8 @@ class Shelf {
   list(ws, of) { return this.raw().filter((x) => (of ? this.owner(x).maker === of : x.ws === ws)).map((x) => this.full(x)).sort((a, b) => b.at - a.at); }
   // By name and what's in them, best first. hit: the words around what matched, when it's in the text.
   search(ws, of, q) {
-    const words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
+    const plain = (s) => String(s || '').normalize('NFC').toLowerCase(); // (an accent apart from its letter, as a Mac may store it: the same)
+    const words = plain(q).split(/\s+/).filter(Boolean);
     if (!words.length) return [];
     const inside = new Map();
     for (const w of of ? this.o.ids() : [ws]) {
@@ -108,7 +109,7 @@ class Shelf {
       try { for (const n of B.notes.search(q)) inside.set(keyOf('note', w, n.rel), n.hit); } catch (e) { /* none */ }
       try { for (const f of B.files.search(q, 60)) { const k = keyOf('doc', w, f.rel); if (!inside.has(k)) inside.set(k, String(f.snippet || '').replace(/[«»]/g, '')); } } catch (e) { /* none */ }
     }
-    const has = (s) => { const t = String(s || '').toLowerCase(); return words.every((w) => t.includes(w)); };
+    const has = (s) => { const t = plain(s); return words.every((w) => t.includes(w)); };
     return this.list(ws, of).map((x) => {
       const rank = has(x.name) || has(x.title) ? 3 : has(`${x.title} ${x.about}`) ? 2 : has(`${x.title} ${x.about} ${x.folder} ${x.from}`) ? 1 : inside.has(x.key) ? 1 : 0;
       return rank ? Object.assign(x, { rank, hit: rank < 2 ? inside.get(x.key) || '' : '' }) : null;

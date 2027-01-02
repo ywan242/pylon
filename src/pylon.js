@@ -4,7 +4,7 @@
 // so, stops for the user when a sign-in needs a person, and never hands a secret to the agent.
 const { watchSecrets, asksCode } = require('./phone-page');
 const SIGNING = require('./signing');
-const { asksPassword, stepOf } = require('./signed-out');
+const { asksPassword, asksName, stepOf } = require('./signed-out');
 const { whatChanged, batchChanges } = require('./web-outline');
 const { makeEnded } = require('./ended');
 const { sameName, nameIn } = require('./signed-as');
@@ -17,6 +17,7 @@ const { isUtf8 } = require('buffer');
 const KN = require('./kinds');
 const USE = require('./usage');
 const KEEP = require('./keep');
+const { fileWords, jsonOf, which } = require('./file-words');
 const EW = require('./edit-watch');
 const { activity } = require('./activity');
 const path = require('path');
@@ -24,7 +25,7 @@ const AWS = require('./aws-sign');
 const MK = require('./made-keys');
 const { makeBoxes } = require('./mail-box');
 const { siteOf: wholeSite, SHARED_SITES } = require('./chrome'); // (of a host, shop.co.uk too)
-const { isEssential, APPS, inWs, wsOf: CWS } = require('./connections');
+const { isEssential, APPS, inWs, wsOf: CWS, serverAt } = require('./connections');
 const AS = require('./assistant');
 const SV = require('./services');
 const { makeHandover } = require('./handover');
@@ -158,10 +159,11 @@ shows beside it. For many notes at once, or edits these commands don't do, edit 
                                              # heading). Write them with any tool; Pylon shows each change
 
   pyl notes list [--folder <f>] [--json]     every note: title, folder, last edit, its path
-  pyl notes read <note> [--out <file>]       a note's Markdown (<note>: its title or path)
+  pyl notes read <note> [--out <file>]       a note's Markdown (<note>: its title or path; two
+                                             of one title: its path)
   pyl notes search "<words>"
   pyl notes new "<title>" [--folder <f>] [--text "…" | --file <f.md>]
-  pyl notes edit <note> --file <f.md>        replace it all, or only a part:
+  pyl notes edit <note> (--text "…" | --file <f.md>)   replace it all, or only a part:
       … --after "<heading>"                 add after that heading's section
       … --section "<heading>"               replace that section (heading included)
   pyl notes append <note> (--text "…" | --file <f.md>)
@@ -210,7 +212,8 @@ flow through; each change prints what its formulas now say and any formula error
   pyl sheet read <sheet> [<range>] [--formulas] [--csv|--json] [--tab <tab>]
   pyl sheet set <sheet> A1=Item B2=1200 D2="=SUM(B2:C2)"     cells (a value starting = is a formula)
   pyl sheet set <sheet> --at A2 (--file <rows> | --rows '[["Rent",2400],["Food",600]]')
-  pyl sheet append <sheet> (--file <rows> | --rows '<json>')  rows after the last one
+  pyl sheet append <sheet> (--file <rows> | --rows '<json>')  rows after the last one;
+                                             '["Rent",2400]' is one row
   pyl sheet fill <sheet> D2 D3:D40           copy down or right: formulas adjust, 1, 2, 3 continues
   pyl sheet insert|delete <sheet> rows 5[:7] | cols C[:E]    formulas follow
   pyl sheet sort <sheet> A1:F90 --by C[,A] [--desc] [--header]
@@ -2309,7 +2312,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const asks = await asksPassword(tab), turned = conn.url && !tab.wc.isDestroyed() ? ended.fromPage(conn, tab, tab.callsAt || 0).filter((x) => x.no && !ended.known('told ' + conn.id, x)) : [];
     tab.callsAt = since;
     turned.forEach((x) => ended.alone('told ' + conn.id, x)); // (told once: a page may make it all day)
-    const hint = turned.length ? `The site refused what the page asked it for (${turned.slice(0, 3).map((x) => `${x.method} ${x.url.split('?')[0]}`).join(', ')}).` : asks ? 'This page asks for a password.' : action === 'open' && conn.state !== 'ok' ? 'A page to sign in at?' : '';
+    const hint = turned.length ? `The site refused what the page asked it for (${turned.slice(0, 3).map((x) => `${x.method} ${x.url.split('?')[0]}`).join(', ')}).` : asks ? 'This page asks for a password.' : action === 'open' && conn.state !== 'ok' && await asksName(tab) ? 'This page asks for a sign-in.' : '';
     if (action !== 'open' && !asks && !turned.length && conn.state !== 'ok' && !r.isError) conns.setState(conn.id, { state: 'ok', note: 'Signed in' });
     // It led to the user's mail (a link, a redirect), which is closed: nothing opened.
     if (mailShut(conn, tab.wc.isDestroyed() ? '' : tab.url)) return { out: mailNo(conn, tab.url), code: 2 };
@@ -2614,6 +2617,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   /* ---------- SSH ---------- */
   const sockOf = (conn) => path.join(sshDir, hash(conn.id).slice(0, 12) + '.sock');
   const target = (conn) => (conn.user ? `${conn.user}@${conn.host}` : conn.host);
+  const sshTo = (conn) => ['--', target(conn)]; // after “--” it's never one of ssh's own options, whatever was saved
   const sshBase = (conn) => ['-S', sockOf(conn), '-p', String(conn.port || 22)];
   // input: what to send to the command (a file being copied there); raw: keep stdout as bytes.
   const run = (args, ms, input, raw) => new Promise((resolve) => {
@@ -2624,7 +2628,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   });
   const SSH_MS = 15 * 60000;
   const shq = (x) => `'${String(x).replace(/'/g, `'\\''`)}'`;
-  const sessionOpen = async (conn) => (await run([...sshBase(conn), '-O', 'check', target(conn)], 8000)).code === 0;
+  const sessionOpen = async (conn) => (await run([...sshBase(conn), '-O', 'check', ...sshTo(conn)], 8000)).code === 0;
 
   // Signed in by Pylon itself when the key (or the vault's password) is enough; else the user signs in
   // once, in its terminal tab (already showing what it asks), and agents use that. One wait for a server,
@@ -2632,6 +2636,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   // there(): it's ready for the user → false when they stopped it. → { ok, why }
   const serverWaits = new Map(); // connection id → { done, want }
   async function serverIn(conn, who, ctx, there) {
+    try { serverAt(conn); } catch (e) { return { ok: false, why: { result: 'address', note: 'Its address or user can’t be right', say: e.message } }; } // (saved before it was checked)
     if (await sessionOpen(conn)) return { ok: true };
     let w = serverWaits.get(conn.id);
     if (!w) {
@@ -2675,6 +2680,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   const noWayIn = (conn, why) => `Not signed in to ${conn.name}: ${why.say}\n` + (why.result === 'refused'
     ? `It wants a key it accepts${conn.keyId ? ', and the one this connection has isn’t it' : ', and this connection has none'}. Find it (pyl vault list, ~/.ssh, the key pair the cloud console names) and give it: pyl vault use <id> --for ${conn.id}, or pyl vault import <file> --for ${conn.id}. Then run this again. Not there: the user chooses the key file on this connection's page (Key); say so.`
     : why.result === 'unreachable' ? 'The user can’t fix that by signing in. Try once more; still so, say what is wrong: the address or port, the server being off, a firewall or a VPN.'
+      : why.result === 'address' ? 'Its address, user or port was saved wrong: change it on its page, or remove it and add it again.'
       : why.result === 'changed' ? 'The server was set up anew, or it’s another machine. Only the user can say which: tell them, and don’t touch ~/.ssh/known_hosts yourself.'
         : 'Try once more; still so, tell the user what it says.');
 
@@ -2720,7 +2726,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const byInput = !copy && sent !== cmd;
     const seen = { asked: !!ctx.asked, task: ctx.task || '', label: copy ? card.what : '' };
     if (onAgentSsh) onAgentSsh(conn, who, cmd, null, seen);
-    const r = await run([...sshBase(conn), '-o', 'ControlMaster=no', '-o', 'BatchMode=yes', target(conn), '--', byInput ? 'eval "$(cat)"' : sent], SSH_MS, byInput ? sent : data, copy === 'get');
+    const r = await run([...sshBase(conn), '-o', 'ControlMaster=no', '-o', 'BatchMode=yes', ...sshTo(conn), byInput ? 'eval "$(cat)"' : sent], SSH_MS, byInput ? sent : data, copy === 'get');
     if (masks.length && !copy) { r.stdout = handover.mask(r.stdout, masks); r.stderr = handover.mask(r.stderr, masks); }
     if (copy) r.stdout = MK.hideBuf(vault, r.stdout); else { r.stdout = MK.hide(vault, r.stdout); if (!r.code) keyed.put(); }
     r.stderr = MK.hide(vault, r.stderr);
@@ -3212,9 +3218,11 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       return t === undefined ? undefined : String(t).replace(/\\n/g, '\n');
     };
     const find = () => {
-      const rel = store.resolve(pos[0]);
-      if (!rel) throw Object.assign(new Error(`No note “${pos[0] || ''}”. pyl notes list shows them.`), { code: 64 });
-      return rel;
+      if (!pos[0]) throw Object.assign(new Error(`Say which note: pyl notes ${sub} <note> (its title or path). pyl notes list shows them.`), { code: 64 });
+      const all = store.matches(pos[0]);
+      if (!all.length) throw Object.assign(new Error(`No note “${pos[0]}”. pyl notes list shows them.`), { code: 64 });
+      if (all.length > 1) throw which('notes', pos[0], all);
+      return all[0];
     };
     const ago = (t) => { const s = (Date.now() - t) / 1000; return s < 60 ? 'now' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' d ago'; };
     const shown = (rel) => { if (ctx.task && o.notesUi) o.notesUi.open(rel, ctx); };
@@ -3227,9 +3235,9 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       }
       if (sub === 'list' || sub === 'ls') {
         const folder = valueOf(rest, '--folder');
-        const all = store.list().filter((n) => folder === undefined || n.folder.toLowerCase() === String(folder).toLowerCase());
+        const all = store.list().filter((n) => folder === undefined || n.folder.toLowerCase() === String(folder).replace(/^\.?\/+|\/+$/g, '').toLowerCase());
         if (rest.includes('--json')) return { out: JSON.stringify(all.map((n) => ({ title: n.title, folder: n.folder || undefined, path: n.rel, by: n.by, at: new Date(n.at).toISOString(), words: n.words })), null, 2), code: 0 };
-        if (!all.length) return { out: `No notes yet${folder ? ` in ${folder}` : ''}. Folder: ${store.dir}`, code: 0 };
+        if (!all.length) { const f = [...new Set(store.list().map((n) => n.folder).filter(Boolean))]; return { out: folder && f.length ? `No notes in “${folder}”. Folders with notes: ${f.join(', ')}.` : `No notes yet${folder ? ` in ${folder}` : ''}. Folder: ${store.dir}`, code: 0 }; }
         return { out: `${all.length} note${all.length === 1 ? '' : 's'}, newest first (in ${store.dir}):\n` + all.map((n) => `${n.title}${n.folder ? `  [${n.folder}]` : ''}  · ${n.by}, ${ago(n.at)} · ${n.words} words\n    ${n.rel}`).join('\n'), code: 0 };
       }
       if (sub === 'read' || sub === 'cat') {
@@ -3239,6 +3247,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         return { out: `${rel}\n\n${store.read(rel)}`, code: 0 };
       }
       if (sub === 'search' || sub === 'find') {
+        if (!pos.join('').trim()) return { out: 'pyl notes search "<words>"', code: 64 };
         const hits = store.search(pos.join(' '));
         return { out: hits.length ? hits.map((n) => `${n.title}  (${n.rel})\n    …${n.hit}…`).join('\n') : `No note has “${pos.join(' ')}”.`, code: 0 };
       }
@@ -3364,6 +3373,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         if (!pos[1]) return { out: 'pyl designs write <design> "<artboard>" --file <page.html> [--width 480] [--height <px>] [--title "<new name>"]', code: 64 };
         const f = valueOf(rest, '--file'), h = valueOf(rest, '--html');
         if (f === undefined && h === undefined) return { out: 'Give the page: --file <page.html>', code: 64 };
+        for (const k of ['--width', '--height']) { const v = valueOf(rest, k); if (v !== undefined && !(Number(v) >= (k === '--height' ? 0 : 200) && Number(v) <= (k === '--height' ? 8000 : 4000))) return { out: `${k} is in pixels: ${k === '--height' ? 'up to 8000, or 0 for as tall as its content' : '200 to 4000, like 480 or 1280'}.`, code: 64 }; }
         const html = f !== undefined ? fileText(f) : String(h);
         locked(it);
         const exists = !!store.boardOf(it, pos[1]);
@@ -3625,6 +3635,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         const range = valueOf(rest, '--range');
         const tr = scriptF ? range : undefined;
         if (tr !== undefined && tr !== 'follow' && !DB.RANGES[tr]) return { out: '--range is follow, today, 7d, 30d, month or year.', code: 64 };
+        const wide = valueOf(rest, '--width');
+        if (wide !== undefined && !/^[1-4]$/.test(wide)) return { out: '--width is 1 to 4 (columns).', code: 64 };
         const every = DB.everyOf(valueOf(rest, '--every'));
         const m = store.meta(it);
         const old = valueOf(rest, '--id') ? store.tileOf(it, valueOf(rest, '--id')) : m.tiles.find((t) => t.title.toLowerCase() === String(title).toLowerCase() && t.state !== 'making');
@@ -3635,6 +3647,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       }
       if (sub === 'run' || sub === 'test') {
         const it = find();
+        if (!pos[1]) return { out: `Say which tile: pyl dashboards run "${store.meta(it).title}" <tile>. They are: ${store.meta(it).tiles.map((t) => t.title).join(', ') || 'none yet'}.`, code: 64 };
         const t = tileOf(it, pos[1]);
         if (t.state === 'making') return { out: `${t.title} isn't made yet: pyl dashboards tile makes it.`, code: 64 };
         const r = await D.run(it, t, who, ctx);
@@ -4258,19 +4271,23 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if (flag('--rows') !== undefined) text = flag('--rows');
       else if (flag('--file') !== undefined) {
         const f = path.resolve(base, flag('--file').replace(/^~(?=$|\/)/, require('os').homedir()));
-        text = fs.readFileSync(mayReach(f, ctx), 'utf8');
+        text = S.textOf(fs.readFileSync(mayReach(f, ctx)));
         kind = /\.json$/i.test(f) ? 'json' : /\.tsv$/i.test(f) ? 'tsv' : /\.(csv|txt)$/i.test(f) ? 'csv' : 'json';
       } else return null;
       if (kind === 'json') {
-        const j = JSON.parse(text);
+        const j = jsonOf(text, flag('--rows') !== undefined ? '--rows' : flag('--file'));
         if (!Array.isArray(j)) throw Object.assign(new Error('Rows as JSON are a list: [["a", 1], ["b", 2]], or [{"name": "a"}, …].'), { code: 64 });
         if (j.length && j[0] && typeof j[0] === 'object' && !Array.isArray(j[0])) {
           const keys = [...new Set(j.flatMap((x) => Object.keys(x)))];
           return [keys].concat(j.map((x) => keys.map((k) => (x[k] === undefined ? null : x[k]))));
         }
+        // ["Water", 34]: one row, as said.
+        if (j.length && !j.some((x) => x && typeof x === 'object')) return [j];
         return j.map((r) => (Array.isArray(r) ? r : [r]));
       }
-      return S.parseDelimited(text.replace(/^\uFEFF/, ''), kind === 'tsv' || text.split('\n')[0].includes('\t') ? '\t' : ',').filter((r) => r.length > 1 || r[0] !== '');
+      // Columns by what its first line has most of: commas, tabs, or semicolons (then 2,5 and 1.234,56 are numbers).
+      const sep = S.sepOf(text, kind), dec = (x) => (sep === ';' && /^-?(\d+|\d{1,3}(\.\d{3})+),\d+$/.test(x) ? x.replace(/\./g, '').replace(',', '.') : x);
+      return S.parseDelimited(text.replace(/^\uFEFF/, ''), sep).map((r) => r.map(dec)).filter((r) => r.length > 1 || r[0] !== '');
     };
     const range = (b, s, tab) => {
       const g = S.parseRange(s);
@@ -4380,7 +4397,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
             done.push(a);
           }
         });
-        return report(r.book, r, `Set ${done.join(', ')} in “${nameOf(p)}”.`);
+        const bare = pairs.filter((x) => /^(SUM|AVERAGE|COUNT[A-Z]*|MIN|MAX|IF[A-Z]*|ROUND[A-Z]*|[VHX]LOOKUP|INDEX|SUMIFS?|SUMPRODUCT)\(.*\)$/i.test(x[1].trim()));
+        return report(r.book, r, `Set ${done.join(', ')} in “${nameOf(p)}”.${bare.length ? `\n${bare[0][0]} is words, not a formula: a formula starts with = (${bare[0][0]}==${bare[0][1]}).` : ''}`);
       }
       if (sub === 'append') {
         const rows = rowsIn();
@@ -4444,7 +4462,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         if (flag('--fill') !== undefined) d.fill = hex(flag('--fill'));
         if (flag('--align') !== undefined) { const a = flag('--align'); if (!['left', 'center', 'right', 'none'].includes(a)) return { out: '--align left|center|right', code: 64 }; d.align = a === 'none' ? null : a; }
         if (has('--wrap')) d.wrap = true;
-        if (flag('--num') !== undefined) { const z = flag('--num'); d.z = z in NUMS ? NUMS[z] || null : z; }
+        if (flag('--num') !== undefined) { const z = flag('--num'); if (!(z in NUMS) && !S.isFormat(z)) return { out: `“${z}” isn’t a number format: ${Object.keys(NUMS).join(', ')}, or an Excel one like "#,##0.0".`, code: 64 }; d.z = z in NUMS ? NUMS[z] || null : z; }
         const width = Number(flag('--width'));
         if (!Object.keys(d).length && !width) return { out: 'Say what to change: --bold, --fill #hex, --num money, --width 140…', code: 64 };
         const r = await store.change(p, who, `Format ${pos[1]}`, (b) => {
@@ -4598,7 +4616,15 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const rest = argv.slice(1);
     const pos = rest.filter((a, i) => !a.startsWith('--') && !(rest[i - 1] || '').startsWith('--'));
     const flag = (n) => valueOf(rest, n);
-    const file = (q) => { const rel = store.resolve(q); if (!rel) throw Object.assign(new Error(`No file “${q || ''}” in Files. pyl files search finds one.`), { code: 64 }); return rel; };
+    const file = (q) => {
+      if (!q) throw Object.assign(new Error(`Say which file: pyl files ${sub} <file>. pyl files search finds one.`), { code: 64 });
+      const rel = store.resolve(q);
+      if (rel) return rel;
+      const all = store.matches(q), at = store.abs(q);
+      if (all.length > 1) throw which('files', q, all);
+      const isDir = at && q.replace(/[/.\s]/g, '') && fs.existsSync(at) && fs.statSync(at).isDirectory();
+      throw Object.assign(new Error(`No file “${q}” in Files. ${isDir ? `It’s a folder: pyl files list "${q}" shows what’s in it; pyl files folder says where they are, to move whole ones.` : 'pyl files search finds one.'}`), { code: 64 });
+    };
     const fail = (e) => ({ out: e.message, code: e.code || 1 });
     try {
       // Direct editing: Files is a folder of real files: an agent may make
@@ -4615,16 +4641,16 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       }
       if (sub === 'tree') { const t = store.tree(); return { out: t.length ? t.map((f) => `${f.rel}/ (${f.count})${f.pinned ? ' left as it is' : ''}${f.about ? ' — ' + f.about : ''}`).join('\n') : 'No folders yet.', code: 0 }; }
       if (sub === 'search') {
-        if (!pos.length) return { out: 'pyl files search "<words>"', code: 64 };
+        if (!pos.join('').trim()) return { out: 'pyl files search "<words>"', code: 64 };
         const hits = store.search(pos.join(' '), Number(flag('--limit')) || 20);
         return { out: hits.length ? hits.map((h) => `${h.rel}${h.loc ? ` [${h.loc}]` : ''}\n  ${h.snippet}`).join('\n') : 'Nothing matched. Try other words.', code: 0 };
       }
       if (sub === 'ask') {
-        if (!pos.length) return { out: 'pyl files ask "<question>"', code: 64 };
+        if (!pos.join('').trim()) return { out: 'pyl files ask "<question>"', code: 64 };
         const r = await store.ask(pos.join(' '));
         return { out: `${r.answer}${r.sources.length ? '\n\nSources:\n' + r.sources.map((s) => `[${s.n}] ${s.rel}${s.loc ? ` (${s.loc})` : ''}`).join('\n') : ''}`, code: 0 };
       }
-      if (sub === 'read') { const rel = file(pos[0]); const t = store.read(rel, flag('--loc') || (flag('--page') ? `page ${flag('--page')}` : '')); return { out: t || '(no text was found in it)', code: 0 }; }
+      if (sub === 'read') { const rel = file(pos[0]); const loc = flag('--loc') || (flag('--page') ? `page ${flag('--page')}` : ''), t = store.read(rel, loc); if (loc && !t) { const l = [...new Set(store.parts(rel).map((x) => x.loc).filter(Boolean))]; return { out: `${path.basename(rel)} has no “${loc}” with text. ${l.length ? `It has: ${l.slice(0, 20).join(', ')}${l.length > 20 ? ` … ${l[l.length - 1]}` : ''}.` : 'It’s one piece: read it without --loc.'}`, code: 64 }; } return { out: t || '(no text was found in it)', code: 0 }; }
       if (sub === 'path') return { out: store.abs(file(pos[0])), code: 0 };
       if (sub === 'open' || sub === 'show') {
         const rel = file(pos[0]);
@@ -4638,6 +4664,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         const base = ctx.cwd && path.isAbsolute(ctx.cwd) ? ctx.cwd : ctx.task ? taskDir(ctx.task) : process.cwd();
         const paths = pos.map((p) => path.resolve(base, p.replace(/^~(?=$|\/)/, require('os').homedir())));
         for (const p of paths) mayReach(p, ctx, true);
+        const none = paths.filter((p) => !fs.existsSync(p));
+        if (none.length) return { out: `No file at ${none.join(', ')}. Nothing was added.`, code: 64 };
         const into = flag('--into') || '';
         const b = store.add(paths, { into, by: who, task: ctx.task, trigger: ctx.trigger });
         // Wait for it to be sorted (a few minutes at most), so the agent can say where they went.
@@ -4847,15 +4875,42 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   // The user's calendar (the Calendar app). Entries in their calendars (Personal, Work…) are theirs;
   // one in Agents is something an agent does at its time (a trigger owned by Calendar).
   const CALENDAR_USAGE = 'pyl calendar [list] [--from <date>] [--to <date>] | files | check | add "<what and when>" [--cal <calendar>] [--at "YYYY-MM-DD HH:MM"] [--end "HH:MM"] [--repeat day|weekday|week|month|year] | change <id> [--title …] [--at …] [--end …] [--cal …] [--repeat …] | remove <id> | calendars';
-  async function calendarCmd(argv, who, ctx) {
+  async function calendarCmd(argv, who, ctx) { try { return await calendarDo(argv, who, ctx); } catch (e) { return { out: e.message, code: e.code || 1 }; } }
+  async function calendarDo(argv, who, ctx) {
     const api = o.calendar && o.calendar(ctx);
     if (!api) return { out: 'Calendar isn’t added yet. The user adds it from Home (Add an app).', code: 3 };
     const sub = argv[0] || 'list';
     const rest = argv.slice(1);
     const pos = rest.filter((a, i) => !a.startsWith('--') && !(rest[i - 1] || '').startsWith('--'));
     const flag = (n) => valueOf(rest, n);
-    const day = (s) => { const d = new Date(String(s).replace(' ', 'T')); return isNaN(d) ? null : d; };
-    const fmt = (s) => s.replace('T', ' ');
+    const C = require('./calendar'), fmt = (s) => s.replace('T', ' ');
+    const bad = (m) => Object.assign(new Error(m), { code: 64 });
+    // A moment as a program writes it: its seconds go, and one of another time zone is told in this Mac's.
+    const iso = (s) => {
+      const m = /^(\d{4}-\d{2}-\d{2})[ T]+(\d{1,2}:\d{2})(?::\d{2}(?:\.\d+)?)?\s*(Z|[-+]\d{2}:?\d{2})?$/i.exec(String(s).trim());
+      if (!m) return String(s).trim().replace(/^(\d{1,2}:\d{2}):\d{2}$/, '$1');
+      const t = `${m[1]}T${m[2].padStart(5, '0')}`, d = m[3] && C.realDay(t) ? new Date(t + m[3].toUpperCase().replace(/^(...)(\d\d)$/, '$1:$2')) : null;
+      return d && !isNaN(d) ? C.stamp(d) : t;
+    };
+    // A day as said: 2026-12-07, or today, tomorrow, yesterday.
+    const day = (s, n) => {
+      const near = { yesterday: -1, today: 0, tomorrow: 1 }[String(s).trim().toLowerCase()], d = new Date();
+      if (near !== undefined) return new Date(d.getFullYear(), d.getMonth(), d.getDate() + near);
+      const v = iso(s).replace(/[T ].*$/, '');
+      if (!C.realDay(v)) throw bad(`${n} is a day: 2026-12-07, or today, tomorrow, yesterday.`);
+      return C.parseLocal(v);
+    };
+    // --at and --end as the files have them: "2026-12-07T09:00", or the day alone; --end may be only its time.
+    const moment = (s, n, on) => {
+      const m = /^(?:(\d{4}-\d{2}-\d{2})(?:[ T]+|$))?(?:(\d{1,2}):(\d{2}))?$/.exec(iso(s));
+      const v = m && (m[1] || (on && m[2])) ? (m[1] || on.slice(0, 10)) + (m[2] ? `T${m[2].padStart(2, '0')}:${m[3]}` : '') : '';
+      if (!v || !C.realDay(v)) throw bad(v ? `There’s no such day or time as ${fmt(v)}.` : `${n} "YYYY-MM-DD HH:MM"${on ? ', "HH:MM"' : ''}, or "YYYY-MM-DD" for a whole day.`);
+      // “23:00 to 02:00”: the next day.
+      if (!m[1] && /T/.test(on) && v <= on) { const d = C.parseLocal(v); d.setDate(d.getDate() + 1); return C.stamp(d); }
+      return v;
+    };
+    const repeatOf = (r) => { const x = String(r).trim().toLowerCase().replace(/^(none|never|off|no)$/, ''); if (x && !C.REPEATS.includes(x)) throw bad(`--repeat is ${C.REPEATS.join(', ')}, or none.`); return x; };
+    const said = (e) => `${e.title}, ${fmt(e.start)}${e.end ? ` to ${e.allDay || e.end.slice(0, 10) !== e.start.slice(0, 10) ? fmt(e.end) : e.end.slice(11)}` : ''}${e.allDay ? ' (all day)' : ''}${e.repeat ? `, every ${e.repeat}` : ''}`;
     // Direct editing: where the files are, then check (which applies them).
     if (sub === 'files') {
       return { out: `${api.store.calFile}\n${api.store.entFile}\n\nEdit them with any tool, then run pyl calendar check: nothing changes for the user until then (pyl calendar help has their format).`, code: 0 };
@@ -4883,39 +4938,47 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     }
     if (sub === 'calendars') return { out: api.store.cals.map((c) => `${c.id.padEnd(12)} ${c.name}${c.agents ? '  (what agents do on a schedule)' : ''}${c.hidden ? '  (hidden)' : ''}`).join('\n'), code: 0 };
     if (sub === 'list' || sub === 'ls') {
-      const from = flag('--from') ? day(flag('--from')) : new Date(new Date().setHours(0, 0, 0, 0));
-      const to = flag('--to') ? day(flag('--to')) : new Date(from.getTime() + 14 * 86400000);
-      if (!from || !to) return { out: 'Dates like 2026-12-07.', code: 64 };
-      const s = api.state(from, to);
+      const from = day(flag('--from') || 'today', '--from'), to = flag('--to') ? day(flag('--to'), '--to') : new Date(from.getFullYear(), from.getMonth(), from.getDate() + 13);
+      if (to < from) return { out: '--to is before --from.', code: 64 };
+      const s = api.state(from, new Date(to.getFullYear(), to.getMonth(), to.getDate() + 1)); // its last day too
       const items = s.items.sort((a, b) => a.start.localeCompare(b.start));
-      if (!items.length) return { out: `Nothing between ${from.toDateString()} and ${to.toDateString()}.`, code: 0 };
-      return { out: items.map((it) => `${fmt(it.start)}${it.allDay ? (it.end && it.end.slice(0, 10) > it.start.slice(0, 10) ? ` to ${it.end.slice(0, 10)} (all day)` : ' (all day)') : it.end && it.kind === 'mine' ? '–' + it.end.slice(11) : ''}  [${(api.store.cal(it.cal) || {}).name || it.cal}]  ${it.title}${it.repeat ? `  (every ${it.repeat})` : ''}${it.kind === 'agent' ? `  (agent${it.ownerLook ? ', ' + it.ownerName : ''}${it.done ? ', ' + (it.done.ok ? 'done' : 'failed') : ''})` : ''}  id ${it.id}`).join('\n'), code: 0 };
+      if (!items.length) return { out: `Nothing from ${from.toDateString()} to ${to.toDateString()}.`, code: 0 };
+      return { out: items.map((it) => `${fmt(it.start)}${it.allDay ? (it.end && it.end.slice(0, 10) > it.start.slice(0, 10) ? ` to ${it.end.slice(0, 10)} (all day)` : ' (all day)') : it.end && it.kind === 'mine' ? (it.end.slice(0, 10) > it.start.slice(0, 10) ? ` to ${fmt(it.end)}` : '–' + it.end.slice(11)) : ''}  [${(api.store.cal(it.cal) || {}).name || it.cal}]  ${it.title}${it.repeat ? `  (every ${it.repeat})` : ''}${it.kind === 'agent' ? `  (agent${it.ownerLook ? ', ' + it.ownerName : ''}${it.done ? ', ' + (it.done.ok ? 'done' : 'failed') : ''})` : ''}  id ${it.id}`).join('\n'), code: 0 };
     }
     if (sub === 'add') {
       const text = pos.join(' ');
-      let f = text ? api.parse(text) : { title: '', start: '', end: '', allDay: false, repeat: '', agent: false };
+      let f = text ? api.parse(text, !!flag('--at')) : { title: '', start: '', end: '', allDay: false, repeat: '', agent: false };
       if (flag('--title')) f.title = flag('--title');
-      if (flag('--at')) { const d = day(flag('--at')); if (!d) return { out: '--at "YYYY-MM-DD HH:MM"', code: 64 }; f.allDay = !/\d:\d/.test(flag('--at')); f.start = f.allDay ? flag('--at').slice(0, 10) : flag('--at').replace(' ', 'T').slice(0, 16); }
-      if (flag('--end')) f.end = /^\d{4}-\d{2}-\d{2}$/.test(flag('--end')) ? flag('--end') : `${f.start.slice(0, 10)}T${flag('--end')}`;
-      if (flag('--repeat') !== undefined) f.repeat = flag('--repeat');
-      const c = flag('--cal') ? api.store.calFor(flag('--cal')) : f.agent ? api.store.cals.find((x) => x.agents) : api.store.cals.find((x) => x.id === 'personal') || api.store.cals.find((x) => !x.agents);
+      if (f.bad) return { out: `There’s no ${f.bad}.`, code: 64 };
+      if (flag('--at')) { f.start = moment(flag('--at'), '--at'); f.allDay = !/T/.test(f.start); f.end = ''; }
+      if (!f.start) return { out: `When is it? pyl calendar add "${f.title || '<what>'}" --at "YYYY-MM-DD HH:MM", or --at YYYY-MM-DD for a whole day.`, code: 64 };
+      if (flag('--end')) f.end = moment(flag('--end'), '--end', f.start);
+      if (flag('--repeat') !== undefined) f.repeat = repeatOf(flag('--repeat'));
+      const c = flag('--cal') ? api.store.calFor(flag('--cal')) : api.store.cals.find((x) => x.id === 'personal') || api.store.cals.find((x) => !x.agents);
       if (!c) return { out: `No calendar “${flag('--cal')}”. pyl calendar calendars lists them.`, code: 64 };
-      if (!f.title) return { out: CALENDAR_USAGE, code: 64 };
+      if (!f.title) return { out: 'What is it? Give its title: pyl calendar add "<what and when>", or --title.', code: 64 };
+      if (C.wrong(f)) return { out: C.wrong(f), code: 64 };
       const r = api.add(Object.assign({}, f, { cal: c.id, prompt: f.title }), who);
       ctx.did = r.entry || '';
-      return { out: `Added to ${c.name}: ${f.title}, ${fmt(f.start)}${f.repeat ? `, every ${f.repeat}` : ''} (id ${r.entry || r.trigger}).`, code: 0 };
+      return { out: `Added to ${c.name}: ${said(api.store.get(r.entry))} (id ${r.entry}).`, code: 0 };
     }
     if (sub === 'change') {
       const e = api.store.get(pos[0]);
       if (!e) return { out: `No entry “${pos[0] || ''}” of yours (an agent's entry is its hook: pyl hooks).`, code: 64 };
       const patch = {};
-      if (flag('--title')) patch.title = flag('--title');
-      if (flag('--at')) { patch.allDay = !/\d:\d/.test(flag('--at')); patch.start = patch.allDay ? flag('--at').slice(0, 10) : flag('--at').replace(' ', 'T').slice(0, 16); }
-      if (flag('--end')) patch.end = /^\d{4}-\d{2}-\d{2}$/.test(flag('--end')) ? flag('--end') : `${(patch.start || e.start).slice(0, 10)}T${flag('--end')}`;
-      if (flag('--repeat') !== undefined) patch.repeat = flag('--repeat');
+      if (flag('--title') !== undefined) patch.title = flag('--title');
+      if (flag('--at')) {
+        patch.start = moment(flag('--at'), '--at'); patch.allDay = !/T/.test(patch.start);
+        // Moved, it stays as long as it was.
+        const a = C.parseLocal(e.start), z = C.parseLocal(e.end), to = C.parseLocal(patch.start), days = z ? Math.round((z - a) / 86400000) : 0;
+        patch.end = !z || patch.allDay !== !!e.allDay ? '' : e.allDay ? C.dayKey(new Date(to.getFullYear(), to.getMonth(), to.getDate() + days)) : C.stamp(C.endAt(a, z, to));
+      }
+      if (flag('--end')) patch.end = moment(flag('--end'), '--end', patch.start || e.start);
+      if (flag('--repeat') !== undefined) patch.repeat = repeatOf(flag('--repeat'));
       if (flag('--cal')) { const c = api.store.calFor(flag('--cal')); if (!c || c.agents) return { out: `No calendar “${flag('--cal')}” for your own entries.`, code: 64 }; patch.cal = c.id; }
-      api.store.change(e.id, patch);
-      return { out: `Changed ${e.id}.`, code: 0 };
+      if (!Object.keys(patch).length) return { out: 'Say what to change: --title, --at, --end, --cal or --repeat.', code: 64 };
+      if (C.wrong(Object.assign({}, e, patch))) return { out: C.wrong(Object.assign({}, e, patch)), code: 64 };
+      return { out: `Changed: ${said(api.store.change(e.id, patch))} (id ${e.id}).`, code: 0 };
     }
     // Several at once: pyl calendar remove ev_1 ev_2 …
     if (sub === 'remove' || sub === 'rm') {
@@ -5517,6 +5580,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const logged = async (run, conn = '', failed = 1) => {
       let r;
       try { r = await run(); } catch (e) { e.message = MK.hide(vault, e.message); if (o.threw) o.threw(e); r = { out: e.message, code: e.gone ? 2 : failed }; }
+      // A file error says so in words, and never ends as if all went well (its code is a word: ENOENT).
+      if (r.code) r = Object.assign({}, r, { out: fileWords(r.out), code: typeof r.code === 'string' ? failed : r.code });
       log({ who, task: ctx.task || '', conn: (typeof conn === 'function' ? conn() : conn) || '', cmd: saidAs, code: r.code, result: MK.hide(vault, String(r.out).split('\n')[0]).slice(0, 200) });
       if (!r.code && ctx.task && !ctx.crew && o.didThing) { let card = false; try { card = o.didThing(argv, ctx); } catch (e) { console.error('A card for what it did:', e.message); } if (KN.isOpen(argv)) r = Object.assign({}, r, { out: r.out + whereOpen(ctx, card) }); }
       return r;
@@ -5894,7 +5959,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
 
   // A connection that's gone: one added again by its name starts afresh.
   const forget = (id) => { freshSignIn.delete(id); signInStopped.delete(id); keyWorked.delete(id); keyGood.delete(id); otherIn.delete(id); signedInAs.delete(id); ended.forget(id); };
-  return { signedInAs: (id, as) => { signedInAs.set(id, as); }, waitForWatch, maybeIn: (id) => { const w = signInWaits.get(id); if (w) w.told = true; }, signInFirst, serverFirst, addedBy: (id, task) => addedIn.set(id, task), near, forget, letGo, mayTouch, mayReach, reach, handover, command, skillIndex, checkEdits, keyOn: (tab) => MK.onPage(vault, tab), keyless, manualOf, manualWaiting: (id) => manualWaits.has(id), guideOf: (task) => guides.get(task) || null, tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, runBack, taskOfRun: (key) => ((runs.get(key) || {}).ctx || {}).task || '', tileRun, appRun, eventsOf, fnList, paceOf, PACES, paceWords, sessionOpen, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
+  return { signedInAs: (id, as) => { signedInAs.set(id, as); }, waitForWatch, maybeIn: (id) => { const w = signInWaits.get(id); if (w) w.told = true; }, signInFirst, serverFirst, addedBy: (id, task) => addedIn.set(id, task), near, forget, letGo, mayTouch, mayReach, reach, handover, command, skillIndex, checkEdits, keyOn: (tab) => MK.onPage(vault, tab), keyless, manualOf, manualWaiting: (id) => manualWaits.has(id), guideOf: (task) => guides.get(task) || null, tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, runBack, taskOfRun: (key) => ((runs.get(key) || {}).ctx || {}).task || '', tileRun, appRun, eventsOf, fnList, paceOf, PACES, paceWords, sessionOpen, sockOf, target, sshTo, sshDir, HELP, taskDir, connDir, filesRoot };
 }
 
 // Everything at once (pyl help all): the map, each area's help, each app's (installed ones too).

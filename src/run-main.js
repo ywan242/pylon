@@ -266,15 +266,17 @@ function resumeInterrupted(told) {
     const recent = (cur.resumes || []).filter((x) => now - x < 3600000);
     if (recent.length >= 3) { trace('resume ' + cur.id, 'not again: cut off by 3 restarts this hour'); return; }
     conns.updateTask(cur.id, { resumes: recent.concat(now) });
-    const c = cur.cut || {};
-    const waited = { 'sign-in': 'for the user to sign in', approval: 'for the user to approve a step', question: 'for the user to answer a question', key: 'for the user to add a key', manual: 'for the user to sign in' }[c.waiting] || (c.waiting ? 'for the user' : '');
-    const note = ['[Pylon restarted while you were working (an update, or Pylon was quit), and you go on now by yourself.']
-      .concat(c.cmds && c.cmds.length ? [`Cut off midway (it may or may not have done its work: check before doing it again): ${c.cmds.map((x) => '`' + x + '`').join(', ')}.`] : [])
-      .concat(waited ? [`You were waiting ${waited}: run that command again, so the user sees it again.`] : [])
-      .concat(['Carry on where you left off.]']).join(' ');
-    trace('resume ' + cur.id, { cmds: (c.cmds || []).length, waiting: c.waiting || '' });
+    const note = `${CUT_OFF} (an update, or Pylon was quit), and you go on now by yourself.${cutWords(cur.cut || {})} Carry on where you left off.]`;
+    trace('resume ' + cur.id, { cmds: ((cur.cut || {}).cmds || []).length, waiting: (cur.cut || {}).waiting || '' });
     try { runTask(cur, note, false, { text: 'Pylon restarted. Carrying on.', by: 'pylon' }); } catch (e) { console.error('Resume after restart', cur.id, e); }
   }, 3000 + i * 2000));
+}
+const CUT_OFF = '[Pylon restarted while you were working';
+// What it was at then: the commands that may or may not have done their work, and what it waited on.
+function cutWords(c) {
+  const waited = { 'sign-in': 'for the user to sign in', approval: 'for the user to approve a step', question: 'for the user to answer a question', key: 'for the user to add a key', manual: 'for the user to sign in' }[c.waiting] || (c.waiting ? 'for the user' : '');
+  return (c.cmds && c.cmds.length ? ` Cut off midway (it may or may not have done its work: check before doing it again): ${c.cmds.map((x) => '`' + x + '`').join(', ')}.` : '')
+    + (waited ? ` You were waiting ${waited}: run that command again, so the user sees it again.` : '');
 }
 const lastTurn = new Map(); // task id → what its agent was told this turn, to tell it again when its conversation is gone
 // What's in its workspace's Files, told before it begins: all of it once in a conversation, then with
@@ -395,12 +397,17 @@ function runTaskNow(task, text, first, shown) {
   const originalText = text;
   if (task.assistant && !isQuitting() && !(taskRunners.get(task.id) || {}).busy) text = beginReach(task, Array.isArray(shown) ? shown[0] || { by: 'pylon' } : shown) + text;
   // Whose turn it is. (Pylon goes on with one: it stays theirs, or is whose it says, forWho.)
-  let back = '';
+  let back = '', cut = (conns.task(task.id) || task).cut || null; // (cut: what a restart cut off and it hasn't heard yet)
   { const l = [].concat(shown || []), m = l.find((x) => x && (x.by !== 'pylon' || x.forWho !== undefined)), t = conns.task(task.id) || task, was = t.turnOf || null;
     if (m || !l.length) {
       const now = personOf(m);
       if (!(m && (m.from || m.by)) && !/^\/[\w:-]/.test(text)) back = again(was, now);
       if (was || now) conns.updateTask(t.id, { turnOf: now });
+    }
+    // A message got there before it went on by itself: it hears both. (In another person's turn, or a /command: the next one tells it.)
+    if (cut && !/^\/[\w:-]/.test(text) && (cut.who || '') === ((conns.task(t.id).turnOf || {}).id || '')) {
+      if (!originalText.startsWith(CUT_OFF)) back = `${CUT_OFF} on what came before this message.${cutWords(cut)} Carry on with that too, unless the message says otherwise.]\n\n${back}`;
+      cut = null;
     }
     if ((t.alsoOf || []).length) conns.updateTask(t.id, { alsoOf: [] }); }
   let r = taskRunners.get(task.id);
@@ -421,7 +428,7 @@ function runTaskNow(task, text, first, shown) {
   if (!first) {
     const t = conns.task(task.id);
     const add = Array.isArray(shown) ? shown.map(youStep) : [shown ? youStep(shown) : { kind: 'you', text, at: Date.now(), in: false }];
-    conns.updateTask(task.id, { status: 'running', stopBy: '', steps: t.steps.concat(news.list.map((m) => youStep(m)), add), answer: '', error: '', interrupted: false, cut: null, next: '' });
+    conns.updateTask(task.id, { status: 'running', stopBy: '', steps: t.steps.concat(news.list.map((m) => youStep(m)), add), answer: '', error: '', interrupted: false, cut, next: '' });
     saveNow();
   }
   if (!on) conns.updateTask(task.id, { turnAt: Date.now(), show: [] }); // the files this turn shows, or makes, go under it
@@ -606,8 +613,13 @@ function wireTask(id, r) {
   const pending = new Map(); // tool use id → step index
   let gone = false;
   const at = () => r.at || Date.now(); // (when it did it, for what it did without Pylon)
-  // A step's own name (runner.js), for one that's written down already as its agent is taken up again.
-  const has = (t, it) => (it.k && r.catching ? (t.steps || []).findIndex((s) => s.k === it.k) : -1);
+  // A step written down already, as its agent is taken up again: the same one of those its line brought (runner.js).
+  const has = (t, it) => {
+    if (!it.k || !r.catching) return -1;
+    const line = it.k.slice(0, it.k.lastIndexOf('.') + 1);
+    let n = it.nth;
+    return (t.steps || []).findIndex((s) => s.k && s.k.startsWith(line) && n-- === 0);
+  };
   r.on('line', (off) => { const t = conns.task(id); if (t && !isQuitting() && r.proc && r.proc.run === t.run) t.runAt = off; });
   r.on('item', (it) => {
     const t = conns.task(id);

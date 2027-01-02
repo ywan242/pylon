@@ -26,7 +26,7 @@ const { Settings } = require('./settings');
 const { Vault } = require('./vault');
 const { Cards } = require('./cards');
 const MEM = require('./memory');
-const { Connections, APPS, inWs } = require('./connections');
+const { Connections, APPS, inWs, serverAt } = require('./connections');
 const { Workspaces, moveIntoFirst, FIRST } = require('./workspaces');
 const UPD = require('./updater');
 const SERVER = require('./on-server');
@@ -153,7 +153,7 @@ const VOICE_ = require('./voice-main'), { voiceTasks, voicePhoneNow, voiceActs, 
 const WINDOW_ = require('./window-main'), { bringUp, shutWindow, askQuit, openAgain, prefs, frameBg, applyAppearance, tabBg, menuActs, menuGo, buildMenu, toast,
   openWindow, leftSavedNow } = WINDOW_;
 const WORKSPACES_ = require('./workspaces-main'), { WS, IMPROVE_WS, buildsPylon, pylonAgent, pylonMake, pylonMoved, improverOf, sourcesShut, assistant, reachGone, seesEvery,
-  shutTo, usable, closedFor, scriptBox, pickWs, bundle, useWs } = WORKSPACES_;
+  shutTo, usable, closedFor, scriptBox, pickWs, bundle, useWs, startHooks } = WORKSPACES_;
 const PARTS = [
   GROUND_,
   AGENTS_,
@@ -446,7 +446,7 @@ async function start() {
       shown: (p, c) => { B.sheets.remember(p, { opened: Date.now() }); if (c.task && here) pushState(); },
       made: (p, c) => { B.sheets.remember(p, { opened: Date.now() }); if (c && c.task && path.dirname(p) === B.sheets.dir) { madeBy().made(madeKey('sheet', B.id, path.basename(p)), c.task, c.who); shelfStale(B.id, 'sheet'); } }, seen: (p) => B.sheets.remember(p, { opened: Date.now() }) } : null; },
     files: (ctx) => { if (ctx.resources) return { store: projects().store(ctx.resources), conn: filesConn(), suggest: suggestPin, open: () => {} }; const B = bundle(wsFor(ctx)), here = B.id === wsNow(); return filesConn() ? { store: B.files, conn: filesConn(), suggest: suggestPin, open: (rel, loc) => { const owner = here && tabs.all().find((x) => kindOf(x) === 'files'); return owner ? filesView(owner, rel, loc) : null; } } : null; },
-    calendar: (ctx) => { const B = bundle(wsFor(ctx)); return calConn() ? { store: B.calendar, state: (from, to) => calState({ from: CAL.stamp(from), to: CAL.stamp(to) }, B), parse: (t) => CAL.parseText(t), add: (f) => calAdd(f, B) } : null; },
+    calendar: (ctx) => { const B = bundle(wsFor(ctx)); return calConn() ? { store: B.calendar, state: (from, to) => calState({ from: CAL.stamp(from), to: CAL.stamp(to) }, B), parse: (t, timed) => CAL.parseText(t, undefined, timed), add: (f) => calAdd(f, B) } : null; },
     designs: (ctx) => { const B = bundle(wsFor(ctx)); return designsConn() ? { store: B.designs, conn: designsConn(), open: (item, c, go) => openDesign(item, { task: c.task || '', ws: B.id, go, asked: c.front }), shot: (item, id) => shotDesign(item, id, B.designs),
       exportTo: (item, o) => DX.exportDesign(B.designs, item, Object.assign({ csp: withCsp }, o)),
       image: (prompt, out, o) => images.make(prompt, out, o) } : null; },
@@ -477,7 +477,7 @@ async function start() {
     settingUp,
     seen: () => { seenTask(); pushState(); sendPages('tasks', null); }, // a setup said how it goes
     addConn: (spec) => {
-      const keyNote = spec.kind === 'ssh' ? adoptKey(spec) : '';
+      const keyNote = spec.kind === 'ssh' && serverAt(spec) ? adoptKey(spec) : '';
       // Gmail added by an agent has a sign-in of its own: the one the user signed in to for their email isn't one of those.
       const c = conns.add(spec.kind === 'web' && mailNow().isMail(spec.url) ? Object.assign({ own: true }, spec) : spec);
       pushState();
@@ -649,7 +649,7 @@ async function start() {
   const sock = path.join(os.homedir(), 'Library', 'Caches', 'Pylon', 'pyl-' + crypto.createHash('sha256').update(app.getPath('userData')).digest('hex').slice(0, 10) + '.sock');
   projJobs = makeJobs();
   give({ projJobs });
-  movingStarts(); takeUp();
+  movingStarts(); takeUp(); startHooks();
   mcp = await startMcp({ port: conf.port, sock, tokens: { [conf.token]: 'terminal' }, taskOf: (k) => taskKeys.get(k) || '', tools, onCall: onToolCall,
     // Each command runs in its own scope, so the cards it opens can be withdrawn if its caller
     // goes away: a card nobody is waiting on any more only gets in the way.

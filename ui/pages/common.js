@@ -98,7 +98,8 @@ function pinsOf(what, drawn) {
 //   Frame.framed               true while it's beside a task
 const Frame = {
   framed: false, spec: null, fns: [],
-  set(spec) { Frame.spec = spec; api.invoke('frame', spec).catch(() => {}); },
+  // (As plain data: a menu's item may hold what it runs here (pinItems), and with a function in it nothing of it arrives.)
+  set(spec) { Frame.spec = spec; api.invoke('frame', JSON.parse(JSON.stringify(spec))).catch(() => {}); },
   on(fn) { Frame.fns.push(fn); },
   mark(on) {
     Frame.framed = !!on;

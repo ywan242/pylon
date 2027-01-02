@@ -34,7 +34,7 @@ const { hang: HANG } = require('./terminal');
 //   share-main: shareNow offerShare connectPage
 //   sites-main: allStores readySession learnIcon learnHome
 //   state-main: atWork
-//   tabs-main: stripTabs selectTab openSettings newTab closeTab holdOver isHeld onShown srcOf keysHere along
+//   tabs-main: stripTabs selectTab openSettings newTab addConn closeTab holdOver isHeld onShown srcOf keysHere along
 //   taskview-main: taskPages
 //   terminal-main: terms
 //   test-main: shownWin
@@ -47,7 +47,7 @@ let devices, trace, shownWin, isQuitting, WS, voicePhoneNow, voiceAtNow, voice, 
   pylonPasskey, pendingForms, checkPending, learnHome, shareNow, offerShare, connectPage, srcOf, siteOpened, param, taskPages,
   reveal, keysHere, along, openHome, awayWins, siteGone, placePane, RADIUS, HOME, useWs, wsNow, setVoiceAt, prompts, inCall,
   isComingBack, setGoesAway, DID, calling, taskRunners, sendNowAt, setQuitting, shorts, shortOff, stillKid, signIns, visits,
-  productsNow, terms;
+  productsNow, terms, addConn;
 function take(o) {
   ({ devices = devices, trace = trace, shownWin = shownWin, isQuitting = isQuitting, WS = WS, voicePhoneNow = voicePhoneNow,
     voiceAtNow = voiceAtNow, voice = voice, send = send, settings = settings, atWork = atWork, guests = guests,
@@ -64,7 +64,7 @@ function take(o) {
     RADIUS = RADIUS, HOME = HOME, useWs = useWs, wsNow = wsNow, setVoiceAt = setVoiceAt, prompts = prompts, inCall = inCall,
     isComingBack = isComingBack, setGoesAway = setGoesAway, DID = DID, calling = calling, taskRunners = taskRunners,
     sendNowAt = sendNowAt, setQuitting = setQuitting, shorts = shorts, shortOff = shortOff, stillKid = stillKid,
-    signIns = signIns, visits = visits, productsNow = productsNow, terms = terms } = o);
+    signIns = signIns, visits = visits, productsNow = productsNow, terms = terms, addConn = addConn } = o);
 }
 
 // The note: a card in the top right of the page (approvals, sign-ins, saving to the vault).
@@ -187,7 +187,7 @@ function buildMenu() {
     ] },
     { label: 'File', submenu: [
       { label: 'New Tab', accelerator: 'CmdOrCtrl+T', click: newTab },
-      { label: 'Add Connection…', accelerator: 'Shift+CmdOrCtrl+N', click: () => { ui.webContents.focus(); send('add-conn', {}); } },
+      { label: 'Add Connection…', accelerator: 'Shift+CmdOrCtrl+N', click: addConn },
       { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: () => tabs.active && closeTab(tabs.active.id) },
     ] },
     { role: 'editMenu' },

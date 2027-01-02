@@ -101,7 +101,7 @@ const holds = (cond, data) => !cond || cond.every((c) => {
 });
 
 class Hooks extends EventEmitter {
-  // run(hook, events, why) → Promise<{ ok, result }>; busy(hook) → its last message not read yet;
+  // run(hook, events, why) → Promise<{ ok, result }>; busy(hook) → its last message not read yet, or Pylon is closing;
   // cause() → { task, trigger } of the command being carried out, for events that don't say;
   // startedBy(task) → the hooks that led to a task.
   // ws: the workspace these hooks are kept in.
@@ -226,6 +226,7 @@ class Hooks extends EventEmitter {
     if (hour >= HOUR_MAX && !/^run by /.test(why)) { this.set(t.id, { on: false, why: `it came ${HOUR_MAX} times in an hour` }); return { ok: false, result: 'Stopped' }; }
     if (this.running.has(t.id) || this.busy(t)) {
       t.waiting = (t.waiting || []).concat(events || []).slice(-50);
+      if (!this.running.has(t.id) && !t.waiting.length) t.late = why;
       this.save(t);
       return { ok: false, result: 'Its last run is still going; this one waits for it.' };
     }
@@ -258,7 +259,7 @@ class Hooks extends EventEmitter {
     for (const t of this.items.values()) {
       if (t.archived) continue;
       // A run that waited for the last one to end.
-      if ((t.on || t.when.once) && t.waiting && !this.running.has(t.id) && !this.busy(t)) { const ev = t.waiting; t.waiting = null; this.save(t); this.fire(t, ev, 'waited for its last run'); }
+      if ((t.on || t.when.once) && t.waiting && !this.running.has(t.id) && !this.busy(t)) { const ev = t.waiting, why = t.late || 'waited for its last run'; t.waiting = null; delete t.late; this.save(t); this.fire(t, ev, why); }
       if (!t.on || t.when.kind !== 'time' || !t.next || t.next > now) continue;
       t.next = nextAt(t.when, now, t.next);
       if (!t.next && t.when.once) t.on = false; // a one-time hook, done

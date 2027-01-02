@@ -16,8 +16,20 @@ const PASSWORD = String.raw`(() => {
   // A box already filled with no button to send it is a secret shown masked.
   return Array.from(document.querySelectorAll('input[type=password]')).some((el) => shown(el) && !el.readOnly && !el.disabled && el.autocomplete !== 'new-password' && (!el.value || go));
 })()`;
+// A page to sign in at that asks who it is first: a box for a user name (or an email beside “Sign in”), or “Continue with Google”. Told to
+// the agent that opened it, and nothing more: a shop's page may have such a box too.
+const NAME = String.raw`(() => {
+  const shown = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  const label = (el) => [el.innerText || el.textContent, el.getAttribute('aria-label'), el.title, el.value].filter(Boolean)[0]?.trim() || '';
+  const all = (q, at = document) => Array.from(at.querySelectorAll(q)), BUTTONS = 'a, button, input[type=submit], [role=button], [role=menuitem]', buttons = all(BUTTONS);
+  if (buttons.some((el) => /^(sign ?out|log ?out|logout)$/i.test(label(el)))) return false;
+  if (buttons.some((el) => shown(el) && /^(sign ?in|log ?in|continue) with (google|apple|microsoft|github|facebook)\b/i.test(label(el)))) return true;
+  return all('input').some((el) => shown(el) && !el.readOnly && !el.disabled && (/\b(username|webauthn)\b/.test(el.autocomplete)
+    || (/^(email|text)$/.test(el.type) && el.form && all(BUTTONS, el.form).some((b) => shown(b) && /^(sign ?in|log ?in|login)$/i.test(label(b))))));
+})()`;
 const within = (p, ms) => { let timer; return Promise.race([p, new Promise((r) => { timer = setTimeout(r, ms, false); })]).finally(() => clearTimeout(timer)); };
 const asksPassword = async (tab) => !tab.wc.isDestroyed() && !(tab.dialog && !tab.dialog.done) && !!(await within(tab.evalIsolated(PASSWORD, 'pylon-signin').catch(() => false), 10000));
+const asksName = async (tab) => !tab.wc.isDestroyed() && !!(await within(tab.evalIsolated(NAME, 'pylon-signin').catch(() => false), 10000));
 // At a step of signing in, as the page shows it. → 'box' (for a password or a code), 'window' (one it opened meanwhile,
 // “Continue with Google”), 'loading' or ''.
 async function stepOf(tab) {
@@ -65,4 +77,4 @@ function makeJudge({ ask, known }) {
     },
   };
 }
-module.exports = { PASSWORD, asksPassword, stepOf, makeJudge };
+module.exports = { PASSWORD, asksPassword, asksName, stepOf, makeJudge };

@@ -11,6 +11,7 @@ const { EventEmitter } = require('events');
 const { Link } = require('./link');
 const { push, cleanSub } = require('./push');
 const STEPS = require('../ui/pages/steps.js');
+const { mayTake } = require('../ui/pages/offline.js');
 const { turnsOf, aheadOf, listOf, compactedOnce, setsLast } = require('../ui/pages/turns.js');
 const { tail } = require('./suggested');
 const { WordsOut } = require('./words-out');
@@ -254,7 +255,7 @@ function cardsOf(t, mac) {
 }
 function talkOf(t, want, mac, had = -1, more = 0) {
   const l = foldedOf(t, want, mac, had, more);
-  const waits = (m) => ({ id: m.id, k: 'q' + m.id, ...(m.mid ? { mid: m.mid } : {}), ...(m.out ? { out: m.out, box: m.box, why: m.why, no: m.no, ...(m.q ? { q: m.q } : {}) } : {}), at: m.at, who: m.from ? m.from.name : '', ...(m.who ? { by: m.who.name } : {}), ...(((m.who || {}).id || '') !== ((t.turnOf || {}).id || '') ? { after: t.turnOf ? `${t.turnOf.name}’s` : 'yours' } : {}), text: m.comments ? (m.comments.items || []).map((x) => x.text).join('\n') : m.safe || m.text, re: m.re || '', files: files(m.files) });
+  const waits = (m) => ({ id: m.id, k: 'q' + m.id, ...(mayTake(m) && !(m.files || []).length ? { back: 1 } : {}), ...(m.mid ? { mid: m.mid } : {}), ...(m.out ? { out: m.out, box: m.box, why: m.why, no: m.no, ...(m.q ? { q: m.q } : {}) } : {}), at: m.at, who: m.from ? m.from.name : '', ...(m.who ? { by: m.who.name } : {}), ...(((m.who || {}).id || '') !== ((t.turnOf || {}).id || '') ? { after: t.turnOf ? `${t.turnOf.name}’s` : 'yours' } : {}), text: m.comments ? (m.comments.items || []).map((x) => x.text).join('\n') : m.safe || m.text, re: m.re || '', files: files(m.files) });
   return Object.assign({ id: t.id, name: t.name, status: t.status, working: !!t.working && !(t.there && t.nostop), now: nowOf(t), stops: !!(t.left && t.left.stops && t.status === 'running'), card: cardOf(t, mac), cards: cardsOf(t, mac), ...(t.signedIn ? { in: t.signedIn } : {}), site: t.site ? { conn: t.site.conn, name: t.site.name, host: t.site.host || '' } : null, error: t.error || '', ...(t.paused ? { paused: t.paused } : {}), ...(t.ai ? { ai: { name: t.ai.name, line: t.ai.line.replace('on this Mac', 'on your Mac'), ...(t.ai.needs ? { needs: true } : {}), ...(t.far ? { card: true } : {}) } } : {}), cut: t.status === 'stopped' && !!t.interrupted,
     first: t.first && t.first.about ? { about: t.first.about.replace('on this Mac', 'on your Mac'), starts: t.first.starts, wait: !!t.first.wait } : null,
     ...(t.there ? { there: t.there } : {}), took: t.status === 'done' || t.status === 'failed' ? t.ms || 0 : 0,
@@ -415,6 +416,7 @@ class Phones extends EventEmitter {
     this.all.delete(d.id);
     // (Not there now: it finds on the relay that it's disconnected, and forgets what it kept of this Mac.)
     p.hush(); this.unlive(p); p.box.bye().catch(() => p.box.end(true));
+    p.link.fns.clear(); // (until it has heard that, nothing it still asks is done)
     p.link.event('bye', {});
     setTimeout(() => p.link.end(d.owner), 1500);
   }

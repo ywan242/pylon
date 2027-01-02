@@ -27,8 +27,8 @@ const { withCsp } = require('./ground');
 //   guests-main: stepsNow
 //   instructions-main: firstOf
 //   layout-main: paneNow behind
-//   main: conns workspaces pylon devices apps improve visits setupAsks
-//   messages-main: thingsNow THINGS linkedDesign replyTask answerTask stopTask sendNow
+//   main: conns workspaces pylon devices apps improve setupAsks
+//   messages-main: thingsNow THINGS linkedDesign replyTask answerTask stopTask sendNow takeWaiting
 //   paykey-main: keyWaits payWaits
 //   pins-main: pinRows
 //   projectjobs-main: projectJobs projectJob
@@ -48,10 +48,10 @@ const { withCsp } = require('./ground');
 //   workspaces-main: bundle ofPylon
 let conns, workspaces, wsOfTask, look, cardsOver, firstOf, thingsNow, taskName, thereView, needsIn, atRest, taskRunners, taskLive,
   leftOf, leftOut, askShown, waitShown, keyWaits, payWaits, signWaits, signedInAt, runsNow, runAsk, runOut, pylon, forThem,
-  paneNow, behind, sendPages, devices, visits, shownFiles, taskFilePath, inAtt, staged, ATT_DIR, asks, THINGS, theirsPic, IMG_EXT,
+  paneNow, behind, sendPages, devices, shownFiles, taskFilePath, inAtt, staged, ATT_DIR, asks, THINGS, theirsPic, IMG_EXT,
   attachThumb, videoMain, apps, linkedDesign, file, shelf, bundle, projects, theirsLink, theirsCopy, pastList, needsPastNow,
   taskList, stepsNow, runInTaskTerm, runStop, runAnswer, offMay, screenPhone, replyTask, attachMove, answerTask, answeredHere,
-  answer, stopTask, sendNow, attachPut, phoneVoice, voiceScreen, trace, ofPylon, projectView, projectJobs, projectJob, projectFile, projectAdd, improve,
+  answer, stopTask, sendNow, takeWaiting, attachPut, phoneVoice, voiceScreen, trace, ofPylon, projectView, projectJobs, projectJob, projectFile, projectAdd, improve,
   projectBack, agentMake, talkPhone, talkSeen, aiView, aiKey, usageAsk, usageNow, AI_NAME, aiPaused, projectList, pinRows, setupAsks, farAi;
 function take(o) {
   ({ conns = conns, workspaces = workspaces, wsOfTask = wsOfTask, look = look, cardsOver = cardsOver, firstOf = firstOf,
@@ -60,12 +60,12 @@ function take(o) {
     waitShown = waitShown, keyWaits = keyWaits, payWaits = payWaits, signWaits = signWaits, signedInAt = signedInAt,
     runsNow = runsNow, runAsk = runAsk, runOut = runOut, pylon = pylon, forThem = forThem, paneNow = paneNow, behind = behind,
     sendPages = sendPages, devices = devices, shownFiles = shownFiles, taskFilePath = taskFilePath, inAtt = inAtt,
-    visits = visits, staged = staged, ATT_DIR = ATT_DIR, asks = asks, THINGS = THINGS, theirsPic = theirsPic, IMG_EXT = IMG_EXT,
+    staged = staged, ATT_DIR = ATT_DIR, asks = asks, THINGS = THINGS, theirsPic = theirsPic, IMG_EXT = IMG_EXT,
     attachThumb = attachThumb, videoMain = videoMain, apps = apps, linkedDesign = linkedDesign, file = file, shelf = shelf,
     bundle = bundle, projects = projects, theirsLink = theirsLink, theirsCopy = theirsCopy, pastList = pastList,
     needsPastNow = needsPastNow, taskList = taskList, stepsNow = stepsNow, runInTaskTerm = runInTaskTerm, runStop = runStop,
     runAnswer = runAnswer, offMay = offMay, screenPhone = screenPhone, replyTask = replyTask, attachMove = attachMove,
-    answerTask = answerTask, answeredHere = answeredHere, answer = answer, stopTask = stopTask, sendNow = sendNow,
+    answerTask = answerTask, answeredHere = answeredHere, answer = answer, stopTask = stopTask, sendNow = sendNow, takeWaiting = takeWaiting,
     attachPut = attachPut, phoneVoice = phoneVoice, voiceScreen = voiceScreen, trace = trace, ofPylon = ofPylon,
     projectView = projectView, projectJobs = projectJobs, projectJob = projectJob, projectFile = projectFile, projectAdd = projectAdd, improve = improve, projectBack = projectBack,
     agentMake = agentMake, talkPhone = talkPhone, talkSeen = talkSeen, aiView = aiView, aiKey = aiKey, usageAsk = usageAsk,
@@ -250,7 +250,7 @@ const forPhones = () => ({
   // Files written with here, for a message to another Mac that's off (there.js).
   files: { put: attachPut, mine: (f) => !!f && typeof f === 'string' && !!staged(f), thumb: attachThumb,
     save: async (a) => { const f = attachPut(a), image = IMG_EXT.test(f); return { path: f, name: path.basename(f), size: fs.statSync(f).size, image, thumb: image ? await attachThumb(f) : '' }; } },
-  takeBack: async (id, mid) => { const t = phoneMay(id), m = t && t.there ? await visits.takeBack(t, mid) : null; return m && Object.assign(m, { files: (m.files || []).map((f) => path.basename(f)) }); },
+  takeBack: async (id, mid) => { const t = phoneMay(id), m = t ? await takeWaiting(id, mid) : null; return m && Object.assign(m, { files: (m.files || []).map((f) => path.basename(f)) }); },
   livePage: (id) => { const t = phoneMay(id); return t && t.status === 'needs' ? PAGES_SEEN.live(id) : null; },
   far: () => devices.home.far, touched: (t) => { t.touched = t.phoneAt = Date.now(); },
   signAct: (id, q, act) => {

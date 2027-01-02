@@ -21,12 +21,13 @@ module.exports = function sheetFns({ FormulaError, val, flat, parseInput }) {
     const p = parseInput(String(v)).v;
     return typeof p === 'number' ? p : fail(N.VALUE);
   };
+  const whole = (a) => { const v = val(a); return Array.isArray(v) && Array.isArray(v[0]) ? v : grid(a); }; // (the range itself, not a copy)
   const grid = (a) => { const v = val(a); return Array.isArray(v) ? v.map((r) => (Array.isArray(r) ? r : [r])) : [[v]]; };
   // The numbers of some ranges: blanks, text and TRUE/FALSE in them don't count; an error does.
   const nums = (...as) => {
     const out = [];
     for (const a of as) {
-      const v = val(a);
+      const w = val(a), v = w && w._data ? w._data : w; // (A1:A9,C1:C9): all of them
       if (Array.isArray(v)) { for (const x of flat(v)) { if (isE(x)) throw x; if (typeof x === 'number') out.push(x); } } else if (a && a.isCellRef) { if (isE(v)) throw v; if (typeof v === 'number') out.push(v); } else if (given(a)) out.push(num(a));
     }
     return out;
@@ -65,6 +66,13 @@ module.exports = function sheetFns({ FormulaError, val, flat, parseInput }) {
   const numsOf = (l) => { for (const v of l) if (isE(v)) throw v; return l.filter((v) => typeof v === 'number'); };
   const sum = (l) => l.reduce((a, b) => a + b, 0);
   const mean = (l) => (l.length ? sum(l) / l.length : fail(N.DIV0));
+  // An error in what's added up is the answer: a total that leaves it out looks right and isn't.
+  F.SUM = (...a) => { let t = 0; for (const x of nums(...a)) t += x; return t; };
+  F.AVERAGE = (...a) => mean(nums(...a));
+  F.PRODUCT = (...a) => { const l = nums(...a); return l.length ? l.reduce((x, y) => x * y, 1) : 0; };
+  F.MAX = (...a) => { let m; for (const x of nums(...a)) if (!(m >= x)) m = x; return m; };
+  F.MIN = (...a) => { let m; for (const x of nums(...a)) if (!(m <= x)) m = x; return m; };
+  F.SUMSQ = (...a) => sum(nums(...a).map((x) => x * x));
   F.COUNTIF = (r, c) => where(null, [r, c]).length;
   F.COUNTIFS = (...p) => where(null, p).length;
   F.SUMIF = (r, c, s) => sum(numsOf(where(given(s) ? s : r, [r, c])));
@@ -95,16 +103,25 @@ module.exports = function sheetFns({ FormulaError, val, flat, parseInput }) {
     }
     return best;
   }
+  // A list looked through again and again (a VLOOKUP in each row) gets an index the second time.
+  const seen = new WeakMap(), at0 = (v) => (typeof v === 'string' ? 's' + v.toLowerCase() : v);
+  function find(key, G) {
+    let m = seen.get(G);
+    if (m === undefined) { seen.set(G, null); return place(key, G.map((r) => r[0]), 0); }
+    if (!m) { m = new Map(); G.forEach((r, i) => { const k = at0(r[0]); if (!m.has(k)) m.set(k, i); }); seen.set(G, m); }
+    const i = m.get(at0(blank(key) ? 0 : key));
+    return i !== undefined ? i : typeof key === 'string' && /[*?~]/.test(key) ? place(key, G.map((r) => r[0]), 0) : -1;
+  }
   const look = (key, G, at, approx) => {
     const k = one(key), n = Math.trunc(num(at));
     if (n < 1) return N.VALUE;
     if (n > G[0].length) return N.REF;
-    const i = place(k, G.map((r) => r[0]), approx !== undefined && !num(approx) ? 0 : 1);
+    const i = approx !== undefined && !num(approx) ? find(k, G) : place(k, G.map((r) => r[0]), 1);
     return i < 0 ? N.NA : G[i][n - 1];
   };
-  F.VLOOKUP = (key, t, c, approx) => look(key, grid(t), c, approx);
+  F.VLOOKUP = (key, t, c, approx) => look(key, whole(t), c, approx);
   F.HLOOKUP = (key, t, r, approx) => { const G = grid(t); return look(key, G[0].map((_, j) => G.map((x) => x[j])), r, approx); };
-  F.MATCH = (key, l, mode) => { const i = place(one(key), flat(val(l)), Math.sign(num(mode, 1))); return i < 0 ? N.NA : i + 1; };
+  F.MATCH = (key, l, mode) => { const m = Math.sign(num(mode, 1)), G = whole(l), i = !m && G[0].length === 1 ? find(one(key), G) : place(one(key), flat(G), m); return i < 0 ? N.NA : i + 1; };
   F.CHOOSE = (i, ...vs) => { const n = Math.trunc(num(i)); return n < 1 || n > vs.length ? N.VALUE : val(vs[n - 1]); };
   F.SWITCH = (x, ...p) => {
     const v = one(x);
@@ -152,6 +169,19 @@ module.exports = function sheetFns({ FormulaError, val, flat, parseInput }) {
   const inc = (l, p) => { if (!l.length || p < 0 || p > 1) throw N.NUM; const s = sorted(l), x = p * (s.length - 1), i = Math.floor(x); return i + 1 < s.length ? s[i] + (x - i) * (s[i + 1] - s[i]) : s[i]; };
   const exc = (l, p) => { const s = sorted(l), x = p * (s.length + 1) - 1, i = Math.floor(x); if (!l.length || i < 0 || x > s.length - 1) throw N.NUM; return i + 1 < s.length ? s[i] + (x - i) * (s[i + 1] - s[i]) : s[i]; };
   const nth = (l, k, big) => { const s = sorted(l), n = Math.ceil(k); if (n < 1 || n > s.length) throw N.NUM; return big ? s[s.length - n] : s[n - 1]; };
+  // Text, blanks and TRUE/FALSE count as 0; an error is the answer. (The parser's writes in the ranges it's given.)
+  F.SUMPRODUCT = (...a) => {
+    const G = a.map(whole), H = G[0].length, W = G[0][0].length;
+    if (G.some((g) => g.length !== H || g[0].length !== W)) throw N.VALUE;
+    let t = 0;
+    for (let i = 0; i < H; i++) for (let j = 0; j < W; j++) { let p = 1; for (const g of G) { const v = g[i][j]; if (isE(v)) throw v; p *= typeof v === 'number' ? v : 0; } t += p; }
+    return t;
+  };
+  F.FREQUENCY = (data, bins) => { // how many up to each limit, and how many above the last (the parser's sorts the limits as text)
+    const l = nums(data), B = nums(bins), up = sorted(B), n = new Map();
+    up.forEach((b, i) => { if (!n.has(b)) n.set(b, l.filter((v) => v <= b && (!i || v > up[i - 1])).length); });
+    return B.map((b, i) => [B.indexOf(b) === i ? n.get(b) : 0]).concat([[up.length ? l.filter((v) => v > up[up.length - 1]).length : l.length]]);
+  };
   F.MEDIAN = (...a) => inc(nums(...a), 0.5);
   F.LARGE = (r, k) => nth(nums(r), num(k), true);
   F.SMALL = (r, k) => nth(nums(r), num(k), false);
@@ -197,10 +227,28 @@ module.exports = function sheetFns({ FormulaError, val, flat, parseInput }) {
   const refOf = (a) => { const r = a && a.ref; if (!r) return null; return r.from ? { sheet: r.sheet, from: Object.assign({}, r.from), to: Object.assign({}, r.to) } : { sheet: r.sheet, from: { row: r.row, col: r.col }, to: { row: r.row, col: r.col } }; };
   const asRef = (r) => (r.from.row === r.to.row && r.from.col === r.to.col ? { ref: { sheet: r.sheet, row: r.from.row, col: r.from.col } } : { ref: r });
   const ctx = {};
+  const numIn = (c) => (a, d) => { if (a === null || a === undefined) return d; const x = c.retrieveRef(a); if (isE(x)) throw x; return Math.trunc(num({ value: x, isArray: Array.isArray(x) })); };
+  // INDEX gives the reference on its own tab (the parser's loses the tab, and reads the formula's).
+  ctx.INDEX = (c, from, row, col, area) => {
+    const n = numIn(c);
+    try {
+      let i = n(row, 0), j = n(col, col === undefined ? undefined : 0);
+      const a = n(area, 1), of = from && from.refs ? from.refs[a - 1] : a === 1 ? from : null;
+      if (isE(of)) return of;
+      if (of === null || of === undefined) return N.REF;
+      const r = refOf(of), G = r ? null : grid(of);
+      const H = r ? r.to.row - r.from.row + 1 : G.length, W = r ? r.to.col - r.from.col + 1 : G[0].length;
+      if (j === undefined) [i, j] = H === 1 && W > 1 ? [1, i] : [i, 1]; // one number: along a row, or down
+      if (i < 0 || j < 0) return N.VALUE;
+      if (i > H || j > W) return N.REF;
+      if (!r) return i && j ? G[i - 1][j - 1] : (i ? [G[i - 1]] : G).map((x) => (j ? [x[j - 1]] : x));
+      return asRef({ sheet: r.sheet, from: { row: r.from.row + (i ? i - 1 : 0), col: r.from.col + (j ? j - 1 : 0) }, to: { row: i ? r.from.row + i - 1 : r.to.row, col: j ? r.from.col + j - 1 : r.to.col } });
+    } catch (e) { if (isE(e)) return e; throw e; }
+  };
   ctx.OFFSET = (c, base, dr, dc, h, w) => {
     const r = refOf(base);
     if (!r) return N.VALUE;
-    const n = (a, d) => { if (a === null || a === undefined) return d; const x = c.retrieveRef(a); if (isE(x)) throw x; return Math.trunc(num({ value: x, isArray: Array.isArray(x) })); };
+    const n = numIn(c);
     try {
       const H = n(h, r.to.row - r.from.row + 1), W = n(w, r.to.col - r.from.col + 1);
       let row = r.from.row + n(dr, 0), col = r.from.col + n(dc, 0);
@@ -238,10 +286,36 @@ module.exports = function sheetFns({ FormulaError, val, flat, parseInput }) {
       return fn(get(range), get(crit === null ? 0 : crit), s === undefined || s === null ? undefined : get(s));
     };
   }
+  // SUBTOTAL and AGGREGATE: one of these by its number. A cell with one of the two in it is left out (a total over
+  // subtotals counts nothing twice), and AGGREGATE leaves out errors too when its option says so.
+  const count = (a) => a.value[0].filter((v) => typeof v === 'number').length, filled = (a) => a.value[0].filter((v) => !blank(v)).length;
+  const BY = [null, F.AVERAGE, count, filled, F.MAX, F.MIN, F.PRODUCT, F.STDEV, F.STDEVP, F.SUM, F.VAR, F.VARP, F.MEDIAN, F.MODE, F.LARGE, F.SMALL, F.PERCENTILE, F.QUARTILE, F['PERCENTILE.EXC'], F['QUARTILE.EXC']];
+  const cells = (c, args, nested, errors) => {
+    const out = [];
+    for (const a of args.flatMap((x) => (x && x.refs) || [x])) {
+      const v = c.retrieveRef(a), r = nested && refOf(a), not = r ? c.subtotals(r.sheet).filter((t) => t.row >= r.from.row && t.row <= r.to.row && t.col >= r.from.col && t.col <= r.to.col) : [];
+      const G = Array.isArray(v) ? v.map((x) => (Array.isArray(x) ? x : [x])) : [[v]];
+      const skip = new Set(not.map((t) => `${t.row - r.from.row},${t.col - r.from.col}`));
+      G.forEach((row, i) => row.forEach((x, j) => { if (!(errors && isE(x)) && !(skip.size && skip.has(`${i},${j}`))) out.push(x); }));
+    }
+    return { value: [out], isArray: true };
+  };
+  ctx.SUBTOTAL = (c, which, ...refs) => {
+    try { const n = numIn(c)(which, 0), k = n > 100 ? n - 100 : n; return k >= 1 && k <= 11 && refs.length ? BY[k](cells(c, refs, true, false)) : N.VALUE; } catch (e) { if (isE(e)) return e; throw e; }
+  };
+  ctx.AGGREGATE = (c, which, option, ...refs) => {
+    try {
+      const k = numIn(c)(which, 0), o = numIn(c)(option, 0), nth = k >= 14;
+      if (k < 1 || k > 19 || o < 0 || o > 7 || refs.length < (nth ? 2 : 1)) return N.VALUE;
+      const at = nth ? c.retrieveRef(refs[1]) : null;
+      return BY[k](cells(c, nth ? refs.slice(0, 1) : refs, o < 4, [2, 3, 6, 7].includes(o)), ...(nth ? [{ value: at, isArray: Array.isArray(at) }] : []));
+    } catch (e) { if (isE(e)) return e; throw e; }
+  };
   // How the parser calls these: with values, not its own context; OFFSET with the reference itself.
-  const ready = (p) => {
+  const ready = (p, subtotals) => {
+    p.subtotals = subtotals;
     const ours = new Set(Object.keys(F));
-    p.funsNeedContextAndNoDataRetrieve = p.funsNeedContextAndNoDataRetrieve.filter((n) => !ours.has(n)).concat('OFFSET');
+    p.funsNeedContextAndNoDataRetrieve = p.funsNeedContextAndNoDataRetrieve.filter((n) => !ours.has(n)).concat('OFFSET', 'SUBTOTAL', 'AGGREGATE');
     p.funsNeedContext = p.funsNeedContext.filter((n) => !ours.has(n));
     return p;
   };
@@ -253,5 +327,5 @@ module.exports = function sheetFns({ FormulaError, val, flat, parseInput }) {
     const a = like(x, y), b = like(y, x), d = cmp(a, b);
     return op === '=' ? d === 0 : op === '<>' ? d !== 0 : op === '<' ? d < 0 : op === '>' ? d > 0 : op === '<=' ? d <= 0 : d >= 0;
   };
-  return { functions: F, context: ctx, ready, compare };
+  return { functions: F, context: ctx, ready, compare, number: (v) => { try { return num(v); } catch (e) { return e; } } };
 };

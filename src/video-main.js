@@ -63,7 +63,7 @@ function setUp(o) {
       w.webContents.setAudioMuted(true);
       const over = new Promise((res, rej) => {
         w.webContents.once('render-process-gone', (e, d) => rej(new Error(`the page that draws it ended (${d.reason})`)));
-        w.once('closed', () => rej(new Error('stopped')));
+        w.once('closed', () => rej(new Error('Pylon closed before it was done. Run it again.')));
         if (signal) signal.stop = () => rej(new Error('stopped'));
       });
       over.catch(() => {});

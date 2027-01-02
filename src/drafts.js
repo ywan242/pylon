@@ -16,6 +16,12 @@ function open(file) {
       if (!soon) soon = setTimeout(save, 1000);
       return true;
     },
+    // It was sent: what was written since stays. (The page that sent it may be gone.) → whether that changed anything
+    sent(id, text, files) {
+      const d = all.get(id);
+      if (!d || !(d.text === text || (text && d.text.startsWith(text + '\n')) || (!text && files.length)) || files.some((f) => !d.files.includes(f))) return false;
+      return this.keep(id, d.text.slice(text.length).replace(/^\n/, ''), d.files.filter((f) => !files.includes(f)));
+    },
   };
 }
 

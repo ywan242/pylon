@@ -18,4 +18,8 @@ function waitSays(m, o) {
   if (navigator.onLine === false) return { text: 'Goes when you’re online', act: 'back' };
   return { text: `Goes when ${m.box === 'full' ? `${o.both} are` : `${o.who} is`} on`, act: 'back' };
 }
-if (typeof module !== 'undefined') module.exports = { offSince, waitSays };
+// A message that waits here, which the user may take back: their own words and files. (Not an answer, nor what's more than it shows.)
+const mayTake = (m) => !m.out && !m.fixed && !m.from && !m.who && !m.by && !m.comments && !m.re && !m.on && !m.safe && !m.full && !m.alone && !m.things;
+// One that waits and is longer than this is folded, till it's tapped (ui/pages/steps.js, isLong).
+const WAIT_LINES = 12;
+if (typeof module !== 'undefined') module.exports = { offSince, waitSays, mayTake, WAIT_LINES };

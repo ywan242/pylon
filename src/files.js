@@ -569,6 +569,8 @@ class Files extends EventEmitter {
       const p = plan.find((x) => x.i === i + 1) || {};
       let folder = pin ? b.into : String(p.folder || '').replace(/^\/+|\/+$/g, '').split('/').map(clean).filter(Boolean).join('/');
       if (!folder || !this.abs(folder)) folder = b.into || INBOX;
+      // Inbox is the one at the top, for what nobody placed: one told where to go goes there.
+      if (b.into && folder.split('/').pop() === INBOX && b.into.split('/').pop() !== INBOX) folder = b.into;
       if (b.into && folder !== b.into && !folder.startsWith(b.into + '/')) folder = `${b.into}/${folder}`;
       // Never into a pinned folder it wasn't dropped on.
       if (!b.into && this.pinnedIn(folder)) folder = INBOX;
@@ -657,7 +659,9 @@ class Files extends EventEmitter {
   /* ---------- Folders and files: by hand ---------- */
   setAbout(rel, about) { this.db.prepare('insert into folders (rel, about) values (?, ?) on conflict(rel) do update set about = excluded.about').run(rel, String(about || '').slice(0, 200)); this.changed(); }
   pin(rel, on) {
-    if (!this.abs(rel)) throw new Error('No such folder.');
+    rel = String(rel || '').replace(/^\/+|\/+$/g, '');
+    const at = this.abs(rel);
+    if (!rel || !at || !fs.existsSync(at) || !fs.statSync(at).isDirectory()) throw new Error(`No folder “${rel}”.`);
     this.db.prepare('insert into folders (rel, pinned) values (?, ?) on conflict(rel) do update set pinned = excluded.pinned').run(rel, on ? 1 : 0);
     this.changed();
   }
@@ -739,12 +743,21 @@ class Files extends EventEmitter {
     if (!q) return '';
     const p = this.abs(q);
     if (p && fs.existsSync(p) && fs.statSync(p).isFile()) return this.rel(p);
+    const rows = this.matches(q);
+    return rows.length === 1 ? rows[0] : '';
+  }
+  // All a name could be: those called so, else with other spaces or capitals, else without its type ("Lease 2026").
+  matches(q) {
+    q = String(q || '').trim().replace(/^\/+/, '');
+    if (!q) return [];
     const rows = this.db.prepare('select rel from files where name = ? collate nocase or rel like ? escape \'\\\'').all(path.basename(q), '%/' + q.replace(/[%_\\]/g, '\\$&'));
-    if (rows.length) return rows.length === 1 ? rows[0].rel : '';
+    const at = rows.filter((r) => r.rel.toLowerCase().endsWith(q.toLowerCase()));
+    if (rows.length) return (at.length ? at : rows).map((r) => r.rel);
     // Typed again with plain spaces: macOS puts a narrow one before PM in a screenshot's name.
     const loose = (x) => String(x).normalize('NFKC').replace(/[\s\u0000-\u001f\u007f\u0085]+/g, ' ').trim().toLowerCase(), want = loose(q);
-    const like = this.db.prepare('select rel from files').all().filter((r) => { const x = loose(r.rel); return x === want || x.endsWith('/' + want); });
-    return like.length === 1 ? like[0].rel : '';
+    const all = this.db.prepare('select rel from files').all().map((r) => r.rel), is = (x) => x === want || x.endsWith('/' + want);
+    const like = all.filter((r) => is(loose(r)));
+    return like.length ? like : all.filter((r) => is(loose(r.replace(/\.[a-z0-9]{1,6}$/i, ''))));
   }
   // Everything read from a file, part by part, in order.
   parts(rel) { return this.db.prepare("select loc, text from parts where rel = ? and text != '' order by rowid").all(rel); }

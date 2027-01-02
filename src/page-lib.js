@@ -238,12 +238,28 @@ function lib() {
     return role + (name ? ' ' + q(clip(name, 60)) : '');
   }
 
+  // Some editors repeat the same labelled textbox on a non-editable wrapper.
+  // Give the agent the actual editing surface's ref, so normal click, cover
+  // and focus checks all apply to the element that will receive the text.
+  function editorField(el) {
+    const box = '[role="textbox"][aria-multiline="true"][aria-label]';
+    if (el.isContentEditable || !el.matches(box) || !el.ariaLabel?.trim() || el.matches('[aria-disabled=true],[aria-readonly=true]')) return el;
+    const fields = el.querySelectorAll('[contenteditable],input,textarea,[role="textbox"]');
+    const field = fields[0];
+    if (fields.length !== 1 || !field.isContentEditable || !field.matches(box) ||
+        field.ariaLabel !== el.ariaLabel || field.matches('[aria-labelledby],[aria-disabled=true],[aria-readonly=true]') ||
+        !sized(field) || hidden(field, getComputedStyle(field))) return el;
+    for (let n = field.parentElement; n !== el; n = n.parentElement) {
+      if (n.matches('dialog,[role],button,a[href],[onclick],[popover],[inert],[aria-hidden=true]')) return el;
+    }
+    return field;
+  }
   function line(el, role, name) {
     let s = role;
     if (name) s += ' ' + q(name);
     const bits = extra(el, role);
     if (bits.length) s += ' [' + bits.join(', ') + ']';
-    if (INTERACTIVE.has(role) || role === 'row' || role === 'img' || role === 'iframe') s += ' [' + ref(el) + ']';
+    if (INTERACTIVE.has(role) || role === 'row' || role === 'img' || role === 'iframe') s += ' [' + ref(role === 'textbox' ? editorField(el) : el) + ']';
     if (role === 'link') { const h = hrefOf(el); if (h) s += ' → ' + clip(h, 120); }
     return s;
   }
@@ -436,8 +452,13 @@ function lib() {
     if (!layer) return false;
     const words = clip(layer.innerText || layer.textContent, 121);
     if (!words || words.endsWith('…') || words !== nameOf(el, roleOf(el, getComputedStyle(el)))) return false;
-    const named = '[aria-label],[aria-labelledby],[title],[alt]';
-    return !layer.matches(named) && !layer.querySelector(CONTROL + ',label,dialog,[role],[tabindex],[popover],[contenteditable],[jsaction],' + named);
+    const named = '[aria-label],[aria-labelledby],[alt]';
+    if (layer.matches(named) || layer.querySelector(CONTROL + ',label,dialog,[role],[tabindex],[popover],[contenteditable],[jsaction],' + named)) return false;
+    // A tooltip repeating the caption doesn't introduce another action.
+    for (const n of [layer, ...layer.querySelectorAll('[title]')]) {
+      if (n.hasAttribute('title') && clip(n.getAttribute('title'), 121) !== words) return false;
+    }
+    return true;
   }
   // A custom checkbox can draw its tick on an unnamed sibling and toggle the
   // native box from that sibling's listener. Keep the same hit path guard.
@@ -473,7 +494,13 @@ function lib() {
   }
   // The other places to click an element after the pointer moved onto it (a hover can show buttons
   // over it: a mail row's Archive), and whether a place is still the element itself.
-  function spotsOf(r) { const el = handle(get(r)), o = offset(el); return spots(el, el.getBoundingClientRect()).slice(0, 14).map(([px, py]) => [Math.round(px + o.x), Math.round(py + o.y)]); }
+  function spotsOf(r) {
+    const el = handle(get(r)), o = offset(el), b = el.getBoundingClientRect();
+    // Small controls only have a centre. It can move as the page settles.
+    const x = b.left + b.width / 2, y = b.top + b.height / 2;
+    if (b.width * b.height <= 400) return b.width && b.height && ownAt(el, x, y) ? [[Math.round(x + o.x), Math.round(y + o.y)]] : [];
+    return spots(el, b).slice(0, 14).map(([px, py]) => [Math.round(px + o.x), Math.round(py + o.y)]);
+  }
   function stillOn(r, px, py) { const el = handle(get(r)), o = offset(el); return ownAt(el, px - o.x, py - o.y) && !overAt(el, px - o.x, py - o.y); }
   // Something over the frame el is in, at el's point there: what it is ('' when nothing is).
   function overAt(el, x, y) {

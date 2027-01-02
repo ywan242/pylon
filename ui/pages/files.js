@@ -158,13 +158,14 @@ const pinned = (kind, rel) => !!F.shelf && F.shelf.pins.includes(`${kind}|${F.sh
 /* ---------- Everything, by kind ---------- */
 // The words searched for, marked.
 function marked(text) {
-  const words = F.q ? F.q.split(/\s+/).filter(Boolean).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) : [];
+  const words = F.q ? F.q.normalize('NFC').split(/\s+/).filter(Boolean).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) : [];
   if (!words.length) return esc(text);
-  return String(text).split(new RegExp(`(${words.join('|')})`, 'gi')).map((p, i) => (i % 2 ? `<mark>${esc(p)}</mark>` : esc(p))).join('');
+  return String(text).normalize('NFC').split(new RegExp(`(${words.join('|')})`, 'gi')).map((p, i) => (i % 2 ? `<mark>${esc(p)}</mark>` : esc(p))).join('');
 }
 // What it is, from just before the first word searched for when that's further on than the row shows.
 function near(text) {
-  const low = text.toLowerCase(), at = Math.min(...(F.q ? F.q.toLowerCase().split(/\s+/).filter(Boolean) : []).map((w) => low.indexOf(w)).filter((i) => i >= 0));
+  text = text.normalize('NFC');
+  const low = text.toLowerCase(), at = Math.min(...(F.q ? F.q.normalize('NFC').toLowerCase().split(/\s+/).filter(Boolean) : []).map((w) => low.indexOf(w)).filter((i) => i >= 0));
   if (!(at > 24 && at < Infinity)) return text;
   const from = text.lastIndexOf(' ', at - 12) + 1;
   return from ? '…' + text.slice(from) : text;

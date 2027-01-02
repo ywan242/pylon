@@ -9,11 +9,15 @@ const { spawn } = require('child_process');
 // A program Pylon left at work and found again (holder.js) says all it said once more, from the start: what was done with
 // already (past) only brings back what's known in memory. Each line has its place in what it says, so each thing that came
 // of it has a name of its own (item.k), the same one every time.
+const STEPS = new Set(['tool', 'text', 'compact']);
 class Runner extends EventEmitter {
   // hold(cmd, args, options): starts it so that it outlives Pylon; without, it ends with Pylon.
   constructor() { super(); this.proc = null; this.starting = false; this.stopped = false; this.hold = null; this.past = false; this.catching = false; }
   emit(what, it, ...more) {
-    if (what === 'item' && it && this.lineAt && !it.k) it.k = `${this.proc && this.proc.run ? this.proc.run : ''}.${this.lineAt}.${this.lineN++}`;
+    if (what === 'item' && it && this.lineAt && !it.k) {
+      it.k = `${this.proc && this.proc.run ? this.proc.run : ''}.${this.lineAt}.${this.lineN++}`;
+      if (STEPS.has(it.kind)) it.nth = this.stepN++; // (read again, a line may say less than it did: a count of tokens, say)
+    }
     return super.emit(what, it, ...more);
   }
   start(cmd, args, opts) { return this.hold ? this.hold(cmd, args, opts) : spawn(cmd, args, opts); }
@@ -42,7 +46,7 @@ class Runner extends EventEmitter {
         if (!(this.catching && this.skips && this.skips(text))) {
           let ev = null;
           try { ev = JSON.parse(text); } catch (e) { /* not for us */ }
-          this.lineAt = off; this.lineN = 0; this.at = this.catching && proc.when ? proc.when(off) : 0;
+          this.lineAt = off; this.lineN = this.stepN = 0; this.at = this.catching && proc.when ? proc.when(off) : 0;
           try { if (ev) on(ev); } finally { this.lineAt = 0; this.at = 0; }
         }
         if (!this.past) super.emit('line', off);
