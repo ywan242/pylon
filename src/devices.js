@@ -32,7 +32,7 @@ class Devices extends EventEmitter {
     this.home.on('menu', (p) => this.emit('menu', p));
     this.phones = new Phones(Object.assign({ keep: () => this.save(), off: (d) => this.disconnect(d.id), pushKeys: () => { if (!this.data.push) { this.data.push = newKeys(); this.save(); } return this.data.push; } }, o.phone));
     this.phones.on('change', (p) => { if (p && p.on) { p.d.last = Date.now(); this.save(); } o.changed(); });
-    this.data = { devices: [], homes: [], shown: '', link: null, notice: '' };
+    this.data = { devices: [], homes: [], away: [], shown: '', link: null, notice: '' };
     try { if (fs.existsSync(o.file)) this.data = Object.assign(this.data, JSON.parse(o.safe.decryptString(Buffer.from(fs.readFileSync(o.file, 'utf8'), 'base64')))); } catch (e) { console.error('Devices:', e.message); this.shut = true; }
     for (const ev of ['on-ac', 'on-battery']) powerMonitor.on(ev, () => this.awake());
   }
@@ -243,9 +243,31 @@ class Devices extends EventEmitter {
     return this.joined({ ...r, name: name || r.name }, false, cloud).id;
   }
   joinEnd() { if (this.joining) this.joining.abort(); this.joining = null; return true; }
+  // The user's Pylon in the cloud was removed (cloud-entry.js): its entry is nowhere to be seen, and kept, as it may be brought back.
+  async aside(id) {
+    if (this.there && this.there.home.id === id) await this.showHere(); // (first: closing it gives its waiting messages a connection again)
+    const h = this.homeOf(id);
+    if (!h || this.shut) return;
+    if (this.data.shown === id) this.data.shown = '';
+    this.data.homes = this.data.homes.filter((x) => x !== h); this.data.away.push(h);
+    this.waitsOf(h).end(); this.waits.delete(id);
+    this.save(); this.o.changed();
+  }
+  back(id) {
+    const h = this.data.away.find((x) => x.id === id);
+    if (!h) return;
+    this.data.away = this.data.away.filter((x) => x !== h); this.data.homes.push(h);
+    this.waitsOf(h); this.save(); this.o.changed();
+  }
+  // It was connected as any Mac, and is this thing at Pylon's cloud.
+  mark(id, cloud) { const h = this.homeOf(id) || this.data.away.find((x) => x.id === id); if (h && h.cloud !== cloud) { h.cloud = cloud; this.save(); this.o.changed(); } }
   forget(id) {
     const h = this.homeOf(id);
-    if (!h) return false;
+    if (!h) {
+      const a = this.data.away.find((x) => x.id === id);
+      if (a) { this.waitsOf(a).end(true); this.waits.delete(id); this.data.away = this.data.away.filter((x) => x !== a); this.save(); }
+      return false;
+    }
     if (this.there && this.there.home.id === id) this.showHere();
     this.data.homes = this.data.homes.filter((x) => x !== h);
     this.waitsOf(h).end(true); this.waits.delete(id);
@@ -292,7 +314,7 @@ class Devices extends EventEmitter {
   // Asks that Mac's Pylon (home.js: report, remote): over the window's connection when it's shown here, else one
   // made for this. name: as in its list, or part of it. secs: how long to try to reach it.
   async ask(name, fn, arg, secs = 25) {
-    const k = String(name).toLowerCase(), l = this.data.homes, h = l.find((x) => x.id === name || x.name.toLowerCase() === k) || l.find((x) => x.name.toLowerCase().includes(k));
+    const k = String(name).toLowerCase(), l = this.data.homes, h = l.find((x) => x.id === name || x.name.toLowerCase() === k) || l.find((x) => x.name.toLowerCase().includes(k)) || this.data.away.find((x) => x.id === name);
     if (!h) throw new Error(`No connected Pylon “${name}”. ${l.length ? `This Mac can open: ${l.map((x) => x.name).join(', ')}.` : 'This Mac isn’t connected to another Pylon: + › Connect a device.'}${this.data.devices.some((d) => d.name.toLowerCase().includes(k)) ? ' That one uses this Pylon, not the other way round: to read its own log, connect this Mac to it.' : ''}`);
     const own = this.waitsOf(h).link, link = own || new Link(Object.assign({ home: false }, h)).start();
     let late;

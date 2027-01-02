@@ -1,7 +1,7 @@
 'use strict';
 // This device's keys to the backups of the user's Pylons in the cloud (docs/CLOUD-PYLON.md). Each device of theirs makes one of its
 // own and gives it to that Pylon over their own connection; one more can be written on paper. Nobody else has one: not Cloud, not
-// us. They're in the same sealed file as what was ordered (Kept), and never go: a backup may outlive the machine it's of.
+// us. They're in the same sealed file as what was ordered (Kept), and stay until the backups they open are gone (cloud-entry.js).
 const crypto = require('crypto');
 const fs = require('fs');
 const KEEP = require('./keep');
@@ -67,10 +67,14 @@ class Keys {
   // Whose key opens the backup that a new machine waits with. ids: what it is at Cloud, and what it came from. → the keys that may be it
   // (Cloud calls a thing's second machine <id>-2.)
   fits(ids) {
-    const is = (k) => ids.some((id) => id && (k.things.includes(id) || k.servers.some((s) => s === id || s.startsWith(`${id}-`))));
-    const l = this.all.filter(is);
+    const l = this.sure(ids);
     return l.length ? l : this.all.slice();
   }
+  sure(ids) { return this.all.filter((k) => ids.some((id) => id && (k.things.includes(id) || k.servers.some((s) => s === id || s.startsWith(`${id}-`))))); }
+  // Which machine answers at that connection now, or ''.
+  async server(home) { try { const r = await this.o.ask(home, 'backup-key', {}); return String((r && r.takes === true && r.server) || ''); } catch (e) { return ''; } }
+  // What it opens is gone for good.
+  drop(home) { this.o.kept.data.keys = this.all.filter((k) => k.home !== home); this.o.kept.save(); }
   // The one on paper: made when it's first asked for, the same each time after. works: it opens the backups already.
   async paper(id) {
     const k = this.fits([id]).find((x) => x.things.includes(id)) || this.all.find((x) => x.id === id || x.home === id);

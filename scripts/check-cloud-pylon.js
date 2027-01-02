@@ -67,7 +67,7 @@ class Cloud {
       async get(which, what, q = {}) {
         if (c.off) throw new Refused('down', 'It doesn’t answer now.', { down: true });
         if (what === 'list') return { resources: c.things.filter((t) => t.state !== 'gone').map(({ id, name, kind, state }) => ({ id, name, kind, state })) };
-        if (what === 'show') return JSON.parse(JSON.stringify(c.shown(c.thing(q.name), jkt)));
+        if (what === 'show') return JSON.parse(JSON.stringify(c.shown(c.things.find((x) => x.name === q.name && x.state === 'copy') || c.thing(q.name), jkt)));
         throw new Error(what);
       },
       async buy(what, x) {
@@ -95,12 +95,14 @@ class Cloud {
 function mac(cloud, name, { at = path.join(dir, name), cards } = {}) {
   fs.mkdirSync(at, { recursive: true });
   const jkt = `jkt-${name}`, file = path.join(at, 'cloud-pylons.sealed'), homesFile = path.join(at, 'homes.json');
-  const homes = fs.existsSync(homesFile) ? JSON.parse(fs.readFileSync(homesFile)) : [], toasts = [], it = { jkt, file, homes, toasts, at, asked: 0 };
+  const homes = fs.existsSync(homesFile) ? JSON.parse(fs.readFileSync(homesFile)) : [], away = [], toasts = [], it = { jkt, file, homes, away, toasts, at, asked: 0 };
   const account = { in: () => (it.out ? null : { iss: 'i', sub: 'ada' }), where: () => ({ cloud: 'https://cloud.test' }), key: () => ({ jkt }), state: () => ({}) };
   const api = cloud.for(jkt), kept = new Kept({ file, safe }), m = (h) => cloud.machines[h.server];
-  const keys = new Keys({ kept, again: 30, tell() {}, has: (id) => homes.some((h) => h.id === id), ask: async (id, fn, a) => { it.asked++; const h = homes.find((x) => x.id === id); if (!m(h).devices.has(h.device)) throw new Error('not reached'); return m(h).keys.answer({ id: h.device }, a); } });
+  const keys = new Keys({ kept, again: 30, tell() {}, has: (id) => homes.some((h) => h.id === id), ask: async (id, fn, a) => { it.asked++; const h = homes.concat(away).find((x) => x.id === id); if (!m(h).devices.has(h.device)) throw new Error('not reached'); return m(h).keys.answer({ id: h.device }, a); } });
   const pylons = new Pylons({ account, cloud: api, asks: makeAsks({ account, cloud: api, open: async () => {}, cards }), kept, keys, tell() {}, toast: (t) => toasts.push(t), listen() {}, retry: 20,
     devices: { read: (t) => (/^link-/.test(t) ? t : null), has: (id) => homes.some((h) => h.id === id), by: (id) => (homes.find((h) => h.cloud === id) || {}).id || '', show() {},
+      hidden: (id) => away.some((h) => h.id === id), aside(id) { const i = homes.findIndex((h) => h.id === id); if (i >= 0) away.push(...homes.splice(i, 1)); }, back(id) { const i = away.findIndex((h) => h.id === id); if (i >= 0) homes.push(...away.splice(i, 1)); },
+      drop(id) { for (const l of [homes, away]) { const i = l.findIndex((h) => h.id === id); if (i >= 0) l.splice(i, 1); } }, mark(id, cloud) { homes.concat(away).find((h) => h.id === id).cloud = cloud; },
       async join(once, id, name) {
         if (it.noNet) throw Object.assign(new Error('no answer'), { code: 'silent' });
         const c = Object.values(cloud.machines).find((x) => x.once === once);
@@ -195,6 +197,32 @@ const TESTS = {
     assert.deepStrictEqual(t.m.got, { key, server: t.m.server }); assert(!JSON.stringify(c.calls).includes(key), 'Cloud could read it');
     await a.pylons.look(); assert.strictEqual(row(a, 'home').state, 'restoring'); a.pylons.heard({ what: 'machine', id: t.id, do: 'key', result: 'wrong_key' }); assert.deepStrictEqual([row(a, 'home').state, row(a, 'home').said.result], ['needs_key', 'wrong_key']);
     t.needs_key = false; t.state = 'running'; await a.pylons.look(); assert.strictEqual(row(a, 'home').home, a.homes[0].id); assert(a.kept.data.keys[0].things.includes(t.id)); plain(a); a.close();
+  },
+  async 'removed: its entry leaves the menu, and comes back with it'() {
+    const c = new Cloud(), a = mac(c, 'a11'), ready = async (x) => { await x.pylons.look(); await until(() => x.homes.length, 'connecting'); await until(() => x.kept.data.keys.length, 'the key'); };
+    await order(a, 'home'); const old = c.thing('home'); old.m.link(); await ready(a); old.m.root_(); const home = a.homes[0].id, key = a.kept.data.keys[0].key, seen = () => [a.homes.length, a.away.length];
+    // Another Mac of theirs, connected with it as with any Mac.
+    const o = mac(c, 'a11-other'), h = { id: 'feedfeedfeed', server: old.m.server, device: 'abcdabcdabcd', name: 'srv-1' }; old.m.devices.add(h.device); o.homes.push(h); await o.keys.reached({ id: h.id, name: h.name });
+    o.pylons.changed(); await o.pylons.look(); assert.deepStrictEqual([o.homes[0].cloud, row(o, 'home').home, row(o, 'home').orderedHere], [old.id, h.id, false]);
+    for (const s of ['paused', 'pausing', 'removing', 'running']) { old.state = s; await a.pylons.look(); assert.deepStrictEqual(seen(), [1, 0], s); }
+    Object.assign(old, { state: 'starting', needs_key: true }); await a.pylons.look(); assert.deepStrictEqual(seen(), [1, 0], 'its disk is lost'); Object.assign(old, { state: 'copy', needs_key: false });
+    await a.pylons.look(); await o.pylons.look(); assert.deepStrictEqual([...seen(), o.homes.length, o.away.length], [0, 1, 0, 1]); assert.deepStrictEqual([row(a, 'home').state, row(a, 'home').home], ['copy', '']);
+    // Brought back: what's left of the old one is there beside it.
+    await order(a, 'home', { from: 'bk_1', was: old.id }); old.name = 'home-copy'; const t = c.thing('home'); t.needs_key = true; await a.pylons.look(); assert.deepStrictEqual(seen(), [0, 1], 'not before it has its key');
+    assert.strictEqual(await word(a.pylons.act({ do: 'key', name: 'home' })), 'fine'); assert.deepStrictEqual(t.m.got, { key, server: t.m.server }, 'it asks for no link: that Pylon knows this Mac');
+    await a.pylons.look(); assert.deepStrictEqual(seen(), [0, 1]); Object.assign(t, { needs_key: false, setup: 'restoring' }); await a.pylons.look(); assert.deepStrictEqual(seen(), [0, 1]);
+    for (const d of old.m.devices) t.m.devices.add(d); o.away[0].server = a.away[0].server = t.m.server; t.setup = 'starting'; await until(async () => { await a.pylons.look(); return a.homes.length; }, 'the entry back'); assert.deepStrictEqual([a.homes[0].id, a.away.length], [home, 0], 'the same entry');
+    t.state = 'running'; await a.pylons.look(); await a.pylons.look(); assert.deepStrictEqual(seen(), [1, 0]); await o.pylons.look(); await until(() => o.homes.length, 'the other Mac has it back'); assert.strictEqual(o.homes[0].id, h.id);
+    old.state = 'gone'; await a.pylons.look(); await o.pylons.look(); assert.deepStrictEqual([...seen(), o.homes.length], [1, 0, 1], 'the old backup goes, this one stays');
+    a.close(); o.close();
+  },
+  async 'its backup is gone: the rest goes, though not on one wrong answer'() {
+    const c = new Cloud(), a = mac(c, 'a12'); await order(a, 'home'); const t = c.thing('home'); t.m.link(); await a.pylons.look(); await until(() => a.kept.data.keys.length, 'the key'); t.state = 'running'; await a.pylons.look();
+    t.state = 'gone'; await a.pylons.look(); await a.pylons.look(); assert.deepStrictEqual([a.homes.length, a.away.length, a.kept.data.keys.length], [0, 1, 1]);
+    t.state = 'running'; await a.pylons.look(); assert.deepStrictEqual([a.homes.length, a.away.length], [1, 0], 'Cloud was wrong');
+    a.out = true; t.state = 'gone'; a.pylons.changed(); await a.pylons.look(); assert.strictEqual(a.homes.length, 1, 'signed out'); a.out = false; a.pylons.changed(); await a.pylons.look(); await a.pylons.look(); assert.strictEqual(a.away.length, 1);
+    a.kept.data.machines[0].gone -= 8 * 86400000; c.off = true; await a.pylons.look(); assert.strictEqual(a.kept.data.keys.length, 1, 'no answer isn’t gone'); c.off = false;
+    await a.pylons.look(); assert.deepStrictEqual([a.homes.length, a.away.length, a.kept.data.keys.length, a.kept.data.machines.length], [0, 0, 0, 0]); a.close();
   },
   async 'every device lost: the paper opens it, and the new Mac gets the link'() {
     const c = new Cloud(), a = mac(c, 'a9'); await order(a, 'home', { from: 'bk_1' }); const t = c.thing('home'); t.needs_key = true; await a.pylons.look(); const paper = SEAL.newKey();

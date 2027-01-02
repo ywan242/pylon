@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const { Refused } = require('./account');
 const SEAL = require('./cloud-seal');
 const { Waited } = require('./cloud-pylon-cmd');
+const { Entries } = require('./cloud-entry');
 
 const COMING = ['creating', 'starting'], GONE = ['gone', 'failed'];
 const RETRY = 30000, LOST = 10 * 60000; // LOST: a new link was asked for; until this is over the old one may still be shown
@@ -17,9 +18,10 @@ const KEPT = 7 * 86400000; // an order nothing was heard of (cloud.js keeps its 
 class Pylons {
   // o: { account, cloud, asks: cloud-asks.js's, kept, keys: cloud-keys.js's, tell(), toast(text), listen(): Cloud's events are wanted now,
   //   open(r): a page of Payment's in the browser, retry: ms (tests),
-  //   devices: { read(text) → a link or null, join(link, id, name) → the connection, throws with code, has(home), by(id): made for that thing, show(home) } }
+  //   devices: { read(text) → a link or null, join(link, id, name) → the connection, throws with code, has(home), by(id): made for that thing, show(home),
+  //     aside(home): out of the list, hidden(home), back(home), drop(home): for good, mark(home, id): it's that thing } }
   constructor(o) {
-    this.o = o; this.seen = new Map(); this.said = new Map(); this.going = new Map(); this.joins = new Set(); this.waited = new Waited();
+    this.o = o; this.seen = new Map(); this.said = new Map(); this.going = new Map(); this.joins = new Set(); this.waited = new Waited(); this.entries = new Entries(this);
     this.down = ''; this.at = 0; this.timer = null; this.looking = null; this.again = false; this.me = '';
   }
   who() { const i = this.o.account.in(); return i && this.o.account.where().cloud ? crypto.createHash('sha256').update(JSON.stringify([i.iss, i.sub])).digest('base64url') : ''; }
@@ -83,6 +85,7 @@ class Pylons {
       for (const id of this.seen.keys()) if (!l.some((r) => r.id === id)) this.seen.delete(id);
       for (const r of l) await this.one(r.name, k);
       for (const m of this.mine()) if (m.id ? !m.gone && !l.some((r) => r.id === m.id) && !this.going.has(m.name) : Date.now() - m.at > KEPT) this.over(m);
+      this.entries.look(l);
       this.down = '';
     } catch (e) { if (this.who() === k) this.down = e.message; }
     this.at = Date.now();
@@ -128,8 +131,8 @@ class Pylons {
     if (m.priv && (!to || to === SEAL.thumb(m.pub))) this.connect(m, r.link).catch((e) => console.error('A Pylon in the cloud:', e.message));
     else this.relink(m).catch((e) => console.error('A new link to a Pylon in the cloud:', e.message));
   }
-  // Gone at Cloud. (Its keys stay: a backup may be kept.)
-  over(m) { if (!m.id) { this.drop(m); return; } m.gone = Date.now(); delete m.priv; delete m.pub; this.save(); }
+  // Gone at Cloud. (Its keys stay as long as a backup may be kept: cloud-entry.js.)
+  over(m) { if (!m.id) { this.drop(m); return; } if (m.gone) return; m.gone = Date.now(); delete m.priv; delete m.pub; this.save(); }
 
   /* ---------- Connecting ---------- */
   // With no question: the user ordered it.
@@ -195,7 +198,7 @@ class Pylons {
     let m = this.of(r.id);
     if (!m) this.all.push(m = { of: this.who(), id: r.id, name: r.name, at: Date.now() });
     // This device isn't among that Pylon's (every device was lost, and this is the paper): it gets a link, sealed to this key.
-    const known = k && this.o.devices.has(k.home);
+    const known = k && (this.o.devices.has(k.home) || this.o.devices.hidden(k.home));
     if (!known) { delete m.home; if (!m.priv) Object.assign(m, this.half()); }
     m.fault = ''; m.relinked = Date.now();
     this.save();
@@ -240,7 +243,7 @@ class Pylons {
       version: c.version || '', update: (c.update || {}).ready || '', updateFailed: (c.update || {}).error || '', disk: c.disk, memory: c.memory,
       // onlyYou: a device of the user's has a key, so "only you can open them" is true. Before that they can't be relied on.
       backup: { last: b.last || '', bytes: b.bytes || 0, failed: b.error || '', onlyYou: b.only_you_can_open === true },
-      home: this.home(m), fault: m.fault || '', orderedHere: !!m.id, keys, // keys: how many of this device's may open it
+      home: state === 'copy' ? '' : this.home(m), fault: m.fault || '', orderedHere: !!m.id && !m.other, keys, // keys: how many of this device's may open it
       said: said || null };
   }
   // What a screen asks for. → its answer, or { fault: { word, say, needs } }. No agent can call this (operate.js).
