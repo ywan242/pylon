@@ -118,7 +118,7 @@ class Mine {
   }
   row(r) {
     const s = r.move_stopped;
-    return { id: r.id, name: this.o.title(r) || r.name, kind: r.kind, opens: this.o.opens(r), back: r.state === 'copy' ? this.o.back(r) : '', state: r.state, health: r.health || '', why: r.health_why || '', help: r.health_help || '', pausedFor: r.paused_for || [], held: r.held || '',
+    return { id: r.id, name: this.o.title(r) || r.name, kind: r.kind, opens: this.o.opens(r), back: r.state === 'copy' ? this.o.back(r) : '', state: r.state, health: r.health || '', why: r.health_why || '', help: r.health_help || '', since: r.health_since || '', pausedFor: r.paused_for || [], held: r.held || '',
       tier: r.tier || '', month: r.month_micros || 0, used: r.used_percent ?? null, next: r.next_tier ? { tier: r.next_tier.tier, month: r.next_tier.month_micros } : null, whenFull: r.when_full || '',
       atBill: r.at_next_bill ? { tier: r.at_next_bill.tier, month: r.at_next_bill.month_micros, date: r.at_next_bill.date } : null,
       stopped: s ? { tier: s.tier, month: s.month_micros, why: s.why, date: s.date || '', over: this.over(r) } : null,

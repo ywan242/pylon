@@ -8,7 +8,12 @@ function cloudDay(s, now = Date.now()) {
   const d = new Date(/^\d{4}-\d\d-\d\d$/.test(s) ? `${s}T00:00:00Z` : s);
   return isNaN(d) ? '' : d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC', ...(d.getUTCFullYear() !== new Date(now).getUTCFullYear() && { year: 'numeric' }) });
 }
-const cloudStop = (s) => { const t = String(s || '').trim(); return !t || /[.!?…]$/.test(t) ? t : `${t}.`; };
+// Since when, here: “2:14 PM” today, else the day.
+function cloudSince(s, now = Date.now()) {
+  const d = new Date(s), n = new Date(now);
+  return d.toDateString() === n.toDateString() ? d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', ...(d.getFullYear() !== n.getFullYear() && { year: 'numeric' }) });
+}
+const cloudStop = (s) => { const t = String(s || '').trim(), u = t.charAt(0).toUpperCase() + t.slice(1); return !t || /[.!?…]$/.test(t) ? u : `${u}.`; }; // (the service's reasons begin small)
 const CLOUD_KIND = { server: 'Server', database: 'Database', storage: 'Storage', website: 'Website', project: 'Project' };
 const CLOUD_STATE = { creating: 'Setting up', starting: 'Starting', changing: 'Changing', pausing: 'Pausing', removing: 'Removing', backing_up: 'Backing up', restoring: 'Bringing back' }; // (on its way: with the working mark)
 const CLOUD_FULL = { slower: 'Nearly full. Past that it gets slower.', nothing_new: 'Nearly full. Past that nothing new can be stored.', paused: 'Nearly full. Past that it pauses.' };
@@ -18,7 +23,7 @@ const CLOUD_HELD = { slower: 'Its tier is full, so it’s slower.', nothing_new:
 function cloudState(x) {
   if (x.state === 'paused') return { cls: 'off', text: 'Paused' };
   if (CLOUD_STATE[x.state]) return { cls: '', text: CLOUD_STATE[x.state] };
-  return { ok: { cls: 'ok', text: 'Running well' }, care: { cls: 'warn', text: 'Needs a look' }, down: { cls: 'bad', text: 'Offline' } }[x.health] || { cls: 'ok', text: 'Running' };
+  return { ok: { cls: 'ok', text: 'Running well' }, care: { cls: 'warn', text: 'Needs a look' }, down: { cls: 'bad', text: 'Down' } }[x.health] || { cls: 'ok', text: 'Running' };
 }
 const cloudAddress = (a) => a.replace(/^https?:\/\//, '').replace(/\/$/, '');
 // Its second line: the most telling of what's known.
@@ -31,6 +36,8 @@ function cloudLine(x, now) {
     if (by.includes('full')) return 'Its top tier is full.';
     return `${x.kind === 'pylon' ? 'Its agents wait.' : 'Its data stays.'}${x.month ? ' The fee goes on.' : ''}`;
   }
+  // Of a Pylon, what's being done about it; of the rest, why (what helps there is said for an agent).
+  if (x.state === 'running' && x.health === 'down' && x.since) return [`Down since ${cloudSince(x.since, now)}.`, cloudStop(x.kind === 'pylon' ? x.help : x.why)].filter(Boolean).join(' ');
   if (x.state === 'running' && (x.health === 'care' || x.health === 'down') && (x.why || x.help)) return [x.why, x.help].filter(Boolean).map(cloudStop).join(' ');
   if (s) return `It needs ${s.tier}, ${cloudFee(s.month)}.${s.date ? ` It goes on as it is until ${cloudDay(s.date, now)}.` : ''}`;
   if (x.held) return CLOUD_HELD[x.held] || cloudStop(x.held);
