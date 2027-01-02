@@ -27,7 +27,7 @@ function loginEnv() {
   return asking.then((env) => env && Object.assign({}, env));
 }
 async function readLogin() {
-  const shell = process.env.SHELL || '/bin/zsh';
+  const shell = process.env.SHELL || (process.platform === 'linux' ? '/bin/bash' : '/bin/zsh');
   const base = ['HOME=' + os.homedir(), 'USER=' + os.userInfo().username, 'LOGNAME=' + os.userInfo().username,
     'SHELL=' + shell, 'TMPDIR=' + os.tmpdir(), 'LANG=' + (process.env.LANG || 'en_US.UTF-8'), 'TERM=xterm-256color'];
   for (const flags of ['-ilc', '-lc']) {

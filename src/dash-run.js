@@ -14,8 +14,9 @@ const MAX_OUT = 2 * 1024 * 1024;
 const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 // python3 that runs without asking to install anything: Homebrew's, or Apple's once its command
-// line tools are there (/usr/bin/python3 alone only offers to install them).
+// line tools are there (/usr/bin/python3 alone only offers to install them). On a server, Ubuntu's.
 function python() {
+  if (process.platform === 'linux') return ['/usr/bin/python3', '/usr/local/bin/python3'].find((p) => fs.existsSync(p)) || '';
   for (const p of ['/opt/homebrew/bin/python3', '/usr/local/bin/python3']) if (fs.existsSync(p)) return p;
   if (fs.existsSync('/Library/Developer/CommandLineTools/usr/bin/python3') || fs.existsSync('/Applications/Xcode.app/Contents/Developer/usr/bin/python3')) return '/usr/bin/python3';
   return '';
@@ -49,7 +50,7 @@ function makeRunner(o) {
     if (!fs.existsSync(f)) throw new Error('Its script is missing.');
     const py = tile.src.ext === '.py';
     const bin = py ? python() : process.execPath;
-    if (!bin) throw new Error('python3 isn’t on this Mac: write the tile in JavaScript (.js) instead.');
+    if (!bin) throw new Error(`python3 isn’t on this ${process.platform === 'linux' ? 'server' : 'Mac'}: write the tile in JavaScript (.js) instead.`);
     const { from, to } = rangeDates(range);
     const r = o.tileRun(tile.src.conns || [], `${tile.title} (a tile on ${store.meta(item).title})`, run.who, run.ctx, run.quiet, ws);
     const env = Object.assign({ PATH: '/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin', HOME: require('os').homedir(), LANG: 'en_US.UTF-8', TZ: process.env.TZ || '',
