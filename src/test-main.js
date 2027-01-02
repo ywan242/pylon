@@ -80,6 +80,8 @@ async function testCommand(cmd, arg) {
   if (cmd === 'test-remote') return devices.remote(...(Array.isArray(arg) ? [arg[0], arg.slice(1)] : ['', []])); // as pyl remote does
   if (cmd === 'test-report') return arg ? devices.report(String(arg)) : pylonReport(''); // as pyl pylon report does
   // The screens of a Pylon in the cloud with made-up words, for a picture: { page: cloud-page.js's view(), side: its side() }. null ends it.
+  // The pages the account and its cloud would have opened in the user's browser, for the test to go to itself.
+  if (cmd === 'test-opened') return ACCOUNT.opened.slice();
   if (cmd === 'test-cloud') { ACCOUNT.play(arg || null); sendPages('account', null); pushState(); devices.placed(); return true; }
   if (cmd === 'test-hold') { const until = Date.now() + Math.min(5000, Number(arg) || 1000); while (Date.now() < until); return true; }
   if (cmd === 'test-fake-ai') {

@@ -2,7 +2,7 @@
 
 They order a machine with a Pylon on it from Cloud (docs/ACCOUNT.md). Once it's ready this Pylon connects with it by itself, as with
 another Mac of theirs (docs/DEVICES.md): they ordered it, so nothing is asked. Only the user's devices can open its backups.
-There's no screen yet: what one needs is below.
+Its screens are at the end.
 
 | File | What's in it |
 |---|---|
@@ -12,6 +12,11 @@ There's no screen yet: what one needs is below.
 | src/cloud-keys.js | the sealed file, and this device's keys to the backups |
 | src/cloud-seal.js | seals (JWE) to and from the machine, whether a seal is that machine's, keys of 28 letters |
 | src/on-server-keys.js | on the rented machine: takes the devices' keys and hands them to root |
+| src/cloud-page.js | what its screens show and what a press sets going: an order with what it needs first, the AIs there, moving, removing |
+| ui/pages/cloud.html, cloud.js, cloud-words.js | its page, `browser://cloud/`; cloud-words.js is only words and which row comes when, for the phone too |
+| src/devices-menu.js | what the menu of devices says of it |
+| src/home-ai.js | on the machine: the AIs there, for its owner's Macs (docs/SERVER-SIGNIN.md) |
+| scripts/check-cloud-page.js | the page, the menu and what goes on by itself |
 | scripts/check-cloud-pylon.js | all of it with a Cloud and machines played in it (`npm run check`) |
 | scripts/check-cloud-pylon-cmd.js | its commands, the same way |
 
@@ -73,6 +78,26 @@ In `pyl cloud`, hooked into cloud-cmd.js and cloud-events.js:
   `--copy last` (the last good one) and `--copy none` only go through on the user's own click on a card.
 - The one that ordered it hears `ready`, `needs_key`, `remove_failed`, `start_failed`, and `machine` when it was restarted by itself or a key
   didn't open it. What its command is waiting for is in that command's answer, and isn't told again.
+
+## The screens
+
+Drawn in the design "Pylon Cloud", 1.1 to 1.14. All of it is this Mac's own, also while another Pylon is shown. Nothing of it shows
+unless the three services are set and Cloud has an offer (or there is one already). Names, prices and sizes come from Cloud.
+
+- The row at the foot of the left panel and its menu: one more device. Being set up, paused or waiting for its key it opens its page;
+  otherwise it's shown in the window. The dot: something on a Pylon that isn't shown waits for the user. While another Pylon is shown its
+  panel hears both by the event `place` (there.js), since that Pylon can't know them.
+- `browser://cloud/` is where one is ordered, `browser://cloud/?id=<number>` that one's page. From another page: `cloud-pylon-order`,
+  `cloud-pylon-open {id}`, `cloud-pylon-back {id}`.
+- `cloud-pylon-state` gives what's below and more (`view()` in cloud-page.js); `cloud-pylon-do {do, id, …}` takes what's below by `id`, and:
+  `look`, `order` (with `move`: the workspaces), `open-again`, `cancel`, `ai {ai, what}`, `move {ws, dir}`, `remove`, `stay`. No agent can press it.
+- One press orders. What's in the way (signing in, a card, a bill, a limit) opens in the browser, and the same order goes on after it for
+  half an hour: same offer, size and price. At another price, or with another account signed in, it ends and asks for a new press.
+- The ticked workspaces move by themselves once the AI their agents use is signed in there (docs/MOVING.md, "Whole workspaces").
+- Removing brings its agents back first. Something didn't come back: it isn't removed. Agents that are only there, or a machine that
+  doesn't answer: the user is asked.
+- The paper key is in the page only while it's looked at; it goes when the page leaves the screen.
+- A test copy never opens the browser: `test-opened` gives the addresses. `test-cloud {page, side}` shows made-up states. Ask both from a page.
 
 ## For a screen
 
