@@ -27,14 +27,23 @@ Nothing of it shows, on screen or in the help, while the three services aren't s
 - A removed one comes back with the same command: first as it was, with its data, then what's new. Of a copy Cloud doesn't say which
   programs it had, so its tier is named in the order: else Cloud would take a higher one at a fee nobody saw.
 - `order project --from` begins another one as one is. It goes the same way: the card, the secrets, the wait.
-- Sent files: nothing that begins with a dot, no node_modules, no files for keys, nothing git ignores (a build folder ignored as a whole goes).
+- A name is one project's (`claim`). Another project's here is never replaced, brought back or given a secret by that name: the command stops and says whose it is.
+  One this Pylon doesn't know as this project's (put online from another Mac, or in a conversation on no project) needs `--update`, once.
+- Sent files: nothing that begins with a dot, no node_modules, no files for keys, nothing git ignores (a build folder ignored as a whole goes, without what
+  its own .gitignore names). Git's rules count wherever they're written: each .gitignore, a repository inside, .git/info/exclude, the user's own for all of theirs.
+  A website goes without the folders of the other parts; in the same folder as one of them, it's refused.
   A value of the vault in a file stops it, with the file's name. Only values the agent may know of are looked for, so it can't try out the user's others.
 
 ## Secrets
 
 - `pyl cloud secret <name> <KEY> --vault "<entry>"` names an entry. The value is read when it's sealed, to each program's machine
   (cloud-seal.js; its key must be the one seen first, as with a server), and is in no answer, log or file. Cloud sees names only.
-- One of the user's needs their yes for that project, one Pylon made doesn't. Another entry for the same name asks again.
+- One of the user's needs their yes for that project, one Pylon made doesn't. The yes is for the entry the card showed: named another since, even
+  while the card stands, it asks again. Made anew elsewhere by the same name (another id at Cloud), it has no yes (`met`).
+- What a yes means, as the card says: its program gets the value, and the agents that work on that program can read it there. Pylon only keeps it out of
+  what it says and writes itself.
+- Sealing keeps a value from who only carries it, and from Cloud's lists and logs. It can't keep it from Cloud itself: Cloud runs the machines and says which
+  key is whose.
 - A machine that has only begun can't be told yet: it goes as soon as it can, also when the command is gone by then.
 
 ## What's remembered

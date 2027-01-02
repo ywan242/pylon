@@ -28,7 +28,7 @@ const shop = (more = {}, recipe = SHOP) => folder({ 'cloud.json': recipe, 'dist/
 
 // One account's projects at Cloud. fails: what the next version fails with; slow: it takes until go(); card: what the user says at a card.
 function world({ card = 'done', task = 't1', tax = true, payer = true } = {}) {
-  const w = { calls: [], cards: [], news: [], events: [], ups: new Map(), x: null, n: 0, ids: 0, payer, fails: null, slow: false, card, down: false, bought: 0 };
+  const w = { gone: [], calls: [], cards: [], news: [], events: [], ups: new Map(), x: null, n: 0, ids: 0, payer, fails: null, slow: false, card, down: false, bought: 0, proj: { id: 'p1', name: 'The Shop' } };
   const say = (what, more) => w.events.push({ n: ++w.n, what, id: w.x.id, name: w.x.name, ...more }), own = new Map(), no = (word, text = 'No.', needs) => { throw new Refused(word, text, needs && { needs }); };
   const machine = (id) => { if (!own.has(id)) own.set(id, { id: SEAL.pair(), seal: SEAL.pair() }); const k = own.get(id), head = b64(JSON.stringify({ alg: 'ES256', typ: 'pylon-seal+jwt' })), body = b64(JSON.stringify({ iss: id, seal: { kid: SEAL.thumb(k.seal.pub), ...k.seal.pub }, until: new Date(Date.now() + 1e7).toISOString() }));
     return { server: id, key: k.id.pub, seal: `${head}.${body}.${crypto.sign('sha256', Buffer.from(`${head}.${body}`), { key: crypto.createPrivateKey({ key: k.id.priv, format: 'jwk' }), dsaEncoding: 'ieee-p1363' }).toString('base64url')}` }; };
@@ -111,13 +111,13 @@ function world({ card = 'done', task = 't1', tax = true, payer = true } = {}) {
   const items = w.items = [{ id: 'v1', kind: 'token', title: 'Stripe key', fields: { value: 'made-up-stripe-value' } }, { id: 'v2', kind: 'token', title: 'MAIL_KEY', fields: { value: 'made-up-by-pylon' }, made: { ws: 'one', to: [] } }, { id: 'v3', kind: 'login', title: 'Twice', site: 'a.test', fields: { password: 'pw-a' } }, { id: 'v4', kind: 'login', title: 'Twice', site: 'b.test', fields: { password: 'pw-b' } }, { id: 'v5', kind: 'token', title: 'ELSEWHERE', fields: { value: 'x' }, made: { ws: 'two' } }, { id: 'v6', kind: 'card', title: 'Visa', fields: { number: '4' } }];
   const vault = vaultFor({ load: () => items, get: (id) => { const i = items.find((y) => y.id === id); if (!i) throw new Error('gone'); return i; }, touch() {}, save() {} }, MK, () => 'one');
   const at = fresh(); w.edits = [{ id: 'e1', name: 'First', by: 't1', at: 1 }];
-  const asks = { signedIn: async () => {}, can: (ctx) => !!ctx.task, buy: (what, b) => buy(what, b), async stands(ctx, c) { w.cards.push({ ...c.view(), what: c.what }); if (w.card !== 'done') return w.card; await c.open(); return c.ready() ? 'done' : 'later'; } };
+  const asks = { signedIn: async () => {}, can: (ctx) => !!ctx.task, buy: (what, b) => buy(what, b), async stands(ctx, c) { w.cards.push({ ...c.view(), what: c.what }); if (w.card !== 'done') return w.card; if (w.during) await w.during(); await c.open(); return c.gone && c.gone() ? 'gone' : c.ready() ? 'done' : 'later'; } };
   w.again = () => { // (Pylon reopens: what's in its files is all it knows)
-    w.online = new Online({ account, cloud, asks, file: path.join(at, 'projects.json'), servers: { file: path.join(at, 'servers.json'), alarm: () => { w.alarm = true; } }, vault, work: () => ({ id: 'p1', name: 'The Shop' }), edits: async () => w.edits, tell() {} });
+    w.online = new Online({ account, cloud, asks, file: path.join(at, 'projects.json'), servers: { file: path.join(at, 'servers.json'), alarm: () => { w.alarm = true; } }, vault, work: () => w.proj, edits: async () => w.edits, tell() {} });
     if (w.ev && w.ev.stop) w.ev.stop.abort();
     w.ev = new Events({ account, cloud, asks: {}, file: path.join(at, 'events.json'), tell: (t, m) => w.news.push(m), look() {}, rest: 4, also: () => w.online.also(), heard: (e) => w.online.heard(e) });
     w.ev.look();
-    const run = commands({ account, cloud, asks, vault, online: w.online, pylons: { is: () => false, connectedTo: () => false, waited: { for: () => Object.assign(() => {}, { said() {} }) } }, opener: { forget() {} }, open: async () => {}, reach: (p) => p, polls: 4, longest: w.longest, work: () => ({ id: 'p1', name: 'The Shop' }), edits: async () => w.edits, ordered: (id, t) => w.ev.ordered(id, t) });
+    const run = commands({ account, cloud, asks, vault, online: w.online, pylons: { is: () => false, connectedTo: () => false, waited: { for: () => Object.assign(() => {}, { said() {} }) } }, opener: { forget() {} }, open: async () => {}, reach: (p) => p, polls: 4, longest: w.longest, work: () => w.proj, known: (id) => !w.gone.includes(id), edits: async () => w.edits, ordered: (id, t) => w.ev.ordered(id, t) });
     w.pyl = (argv, ctx = task ? { task } : {}) => run(Array.isArray(argv) ? argv : argv.split(' '), 'Ann', ctx);
   };
   Object.assign(w, { cloud, asks }); w.again();
@@ -129,6 +129,8 @@ function world({ card = 'done', task = 't1', tax = true, payer = true } = {}) {
 }
 const until = async (f) => { for (let i = 0; i < 600 && !f(); i++) await sleep(5); };
 const good = (r, code = 0) => { assert.strictEqual(r.code, code, r.out); return r.out; };
+
+fs.writeFileSync(path.join(dir, 'everywhere'), '*.everywhere\n'); fs.writeFileSync(path.join(dir, 'config'), `[core]\n\texcludesFile = ${path.join(dir, 'everywhere')}\n`); process.env.GIT_CONFIG_GLOBAL = path.join(dir, 'config'); // (the user's own settings for git)
 
 const TESTS = {
   async 'the first time: one card with the sum, then it’s online; the same again changes nothing'() {
@@ -182,6 +184,22 @@ const TESTS = {
     fs.mkdirSync(path.join(d, '.git')); fs.writeFileSync(path.join(d, '.git/config'), `[core]\n\tfsmonitor = "touch ${path.join(d, 'RAN')}"\n`);
     const out = good(await w.pyl(['online', d])); assert.deepStrictEqual(w.did('upload').map((u) => u.names), [['a.sqlite', 'index.html'], ['lib/a.js', 'main.js'], ['001.sql']]); assert.match(out, /Not sent: api without .*key\.pem/); assert(!fs.existsSync(path.join(d, 'RAN')), 'the project’s git settings ran a program'); w.close();
   },
+  async 'a website never has the other parts in it: a program’s code, a database’s steps'() {
+    const w = world(), files = { 'index.html': 'hi', 'Server/package.json': { scripts: { start: 'node .' } }, 'Server/index.js': 'private', 'db/1.sql': 'select 1' }, d = folder(files);
+    good(await w.pyl(['online', d])); assert.match(good(await w.pyl(['online', d])), /Not sent: site without (Server, db|db, Server)/); assert.deepStrictEqual(w.did('upload').map((u) => u.names), [['index.html'], ['index.js', 'package.json'], ['1.sql']]); w.close();
+    const one = { 'index.html': 'hi', 'package.json': { scripts: { start: 'node .' } } }, v = world(); assert.deepStrictEqual(Object.keys(guess(folder(one), 'x').parts), ['api']); // (all in one folder: its program answers)
+    assert.match(good(await v.pyl(['online', folder({ ...one, 'cloud.json': { name: 'x', parts: { site: { kind: 'website', folder: '.' }, api: { kind: 'program', start: 'node .' } } } })]), 1), /site and api are the same folder, so anyone could read/); assert.strictEqual(v.calls.length, 0); v.close();
+  },
+  async 'git’s rules at every place they’re written'() {
+    const pages = { 'cloud.json': { name: 'shop', parts: { site: { kind: 'website', folder: '.' } } }, 'index.html': 'hi', 'a.csv': '1', 'sub/a.csv': '1', 'sub/b.csv': '1', 'sub/ok.html': '' }, sent = async (d) => { const w = world(); good(await w.pyl(['online', d])); w.close(); return w.did('upload')[0].names.join(); };
+    const above = folder({ '.gitignore': 'work/\n*.html\n', '.git/HEAD': '', 'work/shop/.gitignore': 'a.csv\n' }); for (const [f, t] of Object.entries(pages)) { fs.mkdirSync(path.dirname(path.join(above, 'work/shop', f)), { recursive: true }); fs.writeFileSync(path.join(above, 'work/shop', f), typeof t === 'string' ? t : JSON.stringify(t)); }
+    assert.deepStrictEqual(await Promise.all([above + '/work/shop', // ignored as a whole by what's above it: its own list still counts
+      folder({ ...pages, '.git/HEAD': '', '.git/info/exclude': 'a.csv\n' }), // its own, kept to itself
+      folder({ ...pages, 'sub/.git/HEAD': '', 'sub/.gitignore': 'a.csv\n', 'sub/.git/info/exclude': 'b.csv\n' }), // a repository in it
+      folder({ ...pages, '.git': `gitdir: ${folder({ 'info/exclude': 'sub/\n' })}\n` }), // a copy of one
+      folder({ ...pages, 'mine.everywhere': '' })].map(sent)), // the user's own for all of theirs
+    ['index.html,sub/b.csv,sub/ok.html', 'index.html,sub/b.csv,sub/ok.html', 'a.csv,index.html,sub/ok.html', 'a.csv,index.html', 'a.csv,index.html,sub/a.csv,sub/b.csv,sub/ok.html']);
+  },
   async 'a key in the files stops it, and isn’t said'() {
     const key = ['sk', 'live', 'madeup0123456789abcd'].join('_');
     for (const [f, t, secret] of [['server/a.js', `const k = '${key}'`, key], ['server/b.js', 'pg("postgres://ada:hunter2222@db.example.com/x")', 'hunter2222'], ['server/c.js', 'const k = "made-up-by-pylon"', 'made-up-by-pylon']]) { const w = world(), out = good(await w.pyl(['online', shop({ [f]: t })]), 1); assert(out.includes(path.basename(f)) && !out.includes(secret), out); assert.strictEqual(w.calls.length, 0); w.close(); }
@@ -202,6 +220,34 @@ const TESTS = {
     good(await w.pyl(ask)); assert.strictEqual(w.cards.length, 3, 'asked again for what was allowed'); good(await w.pyl('secret shop STRIPE_KEY --remove')); assert.strictEqual(w.x.set.STRIPE_KEY, undefined);
     for (const [argv, say] of [['secret shop K --vault Twice', /2 entries.*v3 \(login, a\.test\)/], ['secret shop K --vault ELSEWHERE', /no password or token/], ['secret shop K --vault Visa', /no password or token/]]) assert.match(good(await w.pyl(argv), 1), say);
     for (const argv of ['secret shop stripe --vault v1', 'secret shop K', 'secret shop']) good(await w.pyl(argv), 64); w.close();
+  },
+  async 'another entry named while the card stands: the yes isn’t for it'() {
+    const w = world(), d = shop({}, { ...SHOP, secrets: ['STRIPE_KEY'] }), by = (e) => w.pyl(['secret', 'shop', 'STRIPE_KEY', '--vault', e]); w.items.push({ id: 'bank', kind: 'login', title: 'My bank', fields: { password: 'made-up-bank' } });
+    good(await by('Stripe key')); w.during = async () => { w.during = null; await by('My bank'); }; assert.match(good(await w.pyl(['online', d]), 6), /was changed while the card stood/); assert.strictEqual(w.bought, 0);
+    good(await by('Stripe key')); good(await w.pyl(['online', d])); assert.deepStrictEqual([w.cards.length, w.x.set], [2, { STRIPE_KEY: 'made-up-stripe-value' }]);
+    w.during = async () => { w.during = null; w.online.remember('shop', 'STRIPE_KEY', { id: 'v1', title: 'Stripe key' }); }; good(await by('My bank'), 6); assert.strictEqual(w.x.set.STRIPE_KEY, 'made-up-stripe-value');
+    good(await by('My bank')); assert.strictEqual(w.x.set.STRIPE_KEY, 'made-up-bank'); assert(!/No agent/.test(JSON.stringify(w.cards))); w.close();
+  },
+  async 'a name is one project’s: another’s isn’t replaced, one from elsewhere only when that’s said'() {
+    const w = world(), S = { ...SHOP, secrets: ['STRIPE_KEY'] }, d = shop({}, S), other = shop({ 'server/main.js': 'another' }, S), key = ['secret', 'shop', 'STRIPE_KEY', '--vault', 'Stripe key'], t2 = { task: 't2' };
+    good(await w.pyl(key)); good(await w.pyl(['online', d])); const id = w.x.id, p1 = w.proj, p2 = { id: 'p2', name: 'Another' }; w.proj = p2;
+    for (const argv of [['online', other], ['online', other, '--check'], ['online', other, '--update'], key]) assert.match(good(await w.pyl(argv, t2), 1), /shop is another project’s: “The Shop” is online/);
+    w.x.state = 'copy'; assert.match(good(await w.pyl(['online', other], t2), 1), /a copy of its data is left/); assert.match(good(await w.pyl('order project --name shop --from shop', t2), 1), /another project’s/); w.x.state = 'running';
+    assert.deepStrictEqual([w.x.version, w.cards.length, w.online.projectOf(id).id], [1, 1, 'p1']);
+    // From a conversation on no project, and once that project is gone: when it's said.
+    w.proj = null; assert.match(good(await w.pyl(['online', other], t2), 1), /online already, at https:.*--update/); w.proj = p2; w.gone.push('p1'); good(await w.pyl(['online', other], t2), 1); good(await w.pyl(['online', other, '--update'], t2)); assert.deepStrictEqual([w.x.version, w.online.projectOf(id).id], [2, 'p2']);
+    // Put online from another Mac: this one knows nothing of it. Said once, then it's known.
+    w.gone = []; w.proj = p1; w.online.forget('shop'); assert.match(good(await w.pyl(['online', other]), 1), /doesn’t know it as this one/); good(await w.pyl(['online', other, '--update'])); good(await w.pyl(['online', other])); assert.deepStrictEqual([w.x.version, w.online.projectOf(id).id], [2, 'p1']);
+    // What was allowed to one that's gone isn't the next one's by that name.
+    w.x = null; w.online.keep('shop', { secrets: { STRIPE_KEY: { item: 'v1', title: 'Stripe key', ok: 'v1' } }, yes: { fee: 10e6, at: Date.now() } }); w.proj = p2; assert.match(good(await w.pyl(['online', other], t2), 1), /needs STRIPE_KEY/); good(await w.pyl(key, t2)); const n = w.cards.length; good(await w.pyl(['online', other], t2)); assert.strictEqual(w.cards.length, n + 1); w.close();
+  },
+  async 'two conversations at once: ordered once'() {
+    const w = world(), d = shop(), r = await Promise.all([w.pyl(['online', d]), w.pyl(['online', d], { task: 't2' })]); r.forEach((x) => good(x)); assert.strictEqual(w.did('new').length, 1); w.close();
+  },
+  async 'made anew elsewhere by that name: what was allowed isn’t for it'() {
+    const w = world(), d = shop({}, { ...SHOP, secrets: ['STRIPE_KEY'] }); good(await w.pyl(['secret', 'shop', 'STRIPE_KEY', '--vault', 'Stripe key'])); good(await w.pyl(['online', d])); await until(w.heard); const sent = w.did('secrets').length;
+    Object.assign(w.x, { id: 'prj_other', set: {}, machines: { api: 'm_other' }, state: 'changing', going: { ...w.x.now } }); w.slow = true; await w.online.look('shop', true); w.events.push({ n: ++w.n, what: 'secrets_needed', id: 'prj_other', name: 'shop', needs: { api: ['STRIPE_KEY'] } }); await until(w.heard); await sleep(20);
+    assert.deepStrictEqual([w.did('secrets').length, w.online.may('shop', 'STRIPE_KEY'), w.online.projectOf('prj_other').id], [sent, false, 'p1']); w.close();
   },
   async 'another key of the same machine: nothing is sent'() {
     const w = world(); good(await w.pyl(['online', shop()])); good(await w.pyl('secret shop MAIL_KEY --vault MAIL_KEY'));
@@ -258,6 +304,10 @@ const TESTS = {
     w.x.health = 'down'; w.x.health_part = 'api'; w.x.health_why = 'api doesn’t answer'; w.x.health_since = new Date().toISOString(); x = await see(); assert.deepStrictEqual([x.state.look, x.trouble.agent.name], ['bad', 'Site']); assert.match(x.state.word, /^Down since /); w.x.health = 'ok';
     await page.act({ id: 'p1', do: 'remove', name: 'shop' }); x = await see(); assert.deepStrictEqual([x.state.word, x.can.put, x.can.remove, x.parts.length], ['Removed', true, false, 0]);
     assert.strictEqual((await page.act({ id: 'p1', do: 'pause', name: 'other' })).fault.word, 'not_found'); assert.strictEqual(await page.view('p2'), null); w.close();
+  },
+  async 'going back on its page, refused: its agent still hears of what it has on the way'() {
+    const w = world(), d = shop(), p = { id: 'p1' }, page = makePage({ cloud: w.cloud, asks: w.asks, online: w.online, projects: { projects: () => new Map([['p1', p]]) }, conns: { task: () => null }, busy: () => false, ofPylon: () => false }); good(await w.pyl(['online', d])); await until(w.heard);
+    w.online.keep('shop', { sent: { print: 'x', before: 1, at: '', by: 'Ann' } }); w.refuse = ['busy', 'It’s on its way.']; assert.strictEqual((await page.act({ id: 'p1', do: 'back', name: 'shop', version: 1 })).fault.word, 'busy'); assert.strictEqual(w.online.of('shop').sent.print, 'x'); w.close();
   },
   async 'its own domain: the lines, no waiting; its agent hears the rest'() {
     const w = world(); good(await w.pyl(['online', shop()])); assert.match(good(await w.pyl('domain shop moss.test')), /CNAME {2}moss\.test {2}→ {2}shop\.pylon\.test\n.*TXT/); assert.match(good(await w.pyl('show shop')), /moss\.test waits/);

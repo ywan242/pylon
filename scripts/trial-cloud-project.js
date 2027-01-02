@@ -38,7 +38,7 @@ async function browser(url) {
   const ended = new Promise((r) => trial.once('exit', r));
   try {
     await until(() => { if (trial.exitCode !== null) throw new Error(`The trial ended:\n${said.slice(-1500)}`); return /All three run/.test(said); }, `the trial:\n${said.slice(-800)}`, 40000);
-    const where = { identity: at('identity'), payment: at('payment'), cloud: at('cloud') }, cards = [], news = []; let answer = 'done';
+    const where = { identity: at('identity'), payment: at('payment'), cloud: at('cloud') }, cards = [], news = []; let answer = 'done', proj = { id: 'p1', name: 'Shop' };
     const account = new Account({ file: file('account'), safe: { isEncryptionAvailable: () => true, encryptString: (s) => Buffer.from(s), decryptString: (b) => b.toString() }, fetch, open: browser, name: () => 'Trial Mac', where: () => where, tell() {}, log() {} });
     const cloud = new Cloud({ account, file: file('orders'), fetch });
     await account.begin({ way: 'google' }); await until(() => account.in(), 'signing in');
@@ -46,7 +46,7 @@ async function browser(url) {
     // (The user at a card: what this trial says, at once.)
     const asks = makeAsks({ account, cloud, open: browser, polls: 100, cards: { where: () => '', wait: async (x) => { cards.push(x.view()); if (answer !== 'done') return answer; await x.open(); return until(async () => await x.ready() && 'done', `the card ${x.what}`); } } });
     const items = [{ id: 'v1', kind: 'token', title: 'Stripe key', fields: { value: 'made-up-stripe-value' } }], vault = vaultFor({ load: () => items, get: (id) => items.find((i) => i.id === id), touch() {}, save() {} }, MK, () => 'one');
-    const servers = { file: file('servers'), alarm: (n) => { throw new Error(`alarm ${n}`); } }, work = () => ({ id: 'p1', name: 'Shop' }), edits = async () => [];
+    const servers = { file: file('servers'), alarm: (n) => { throw new Error(`alarm ${n}`); } }, work = () => proj, edits = async () => [];
     const online = new Online({ account, cloud, asks, file: file('projects'), servers, vault, work, edits, tell() {} });
     ev = new Events({ account, cloud, asks, file: file('events'), tell: (t, m) => news.push(m.text), look() {}, rest: 300, also: () => online.also(), heard: (e) => online.heard(e) });
     const run = commands({ account, cloud, asks, online, vault, work, edits, pylons: { is: () => false }, opener: new Opener({ account, cloud, fetch, reach: (p) => p, ...servers }), open: browser, reach: (p) => p, polls: 200, ordered: (id, t) => ev.ordered(id, t) });
@@ -72,6 +72,9 @@ async function browser(url) {
     ok(await pyl('open', 'shop/data', '--', 'select what from orders'), /tea/); ok(await pyl('logs', 'shop/api')); ok(await pyl('open', 'shop', '--', 'select 1'), null, 1);
     ok(await pyl('domain', 'shop', 'moss.example.com'), /CNAME/); ok(await pyl('show', 'shop'), /moss\.example\.com waits/); ok(await pyl('domain', 'shop', 'moss.example.com', '--remove'));
     ok(await pyl('secret', 'shop', 'STRIPE_KEY', '--vault', 'Stripe key')); await until(async () => (await show()).state === 'running', 'it runs again');
+    // By its name from another project, and from a Pylon that doesn't know it.
+    proj = { id: 'p2', name: 'Another' }; ok(await pyl('online', d), /another project’s: “Shop”/, 1); proj = { id: 'p1', name: 'Shop' };
+    { const was = { ...online.of('shop') }; online.forget('shop'); ok(await pyl('online', d), /online already, at http[^]*--update/, 1); online.keep('shop', was); }
     ok(await pyl('pause', 'shop')); ok(await pyl('go-on', 'shop'));
     ok(await pyl('remove', 'shop')); await until(() => !online.names('p1').length || online.mark('p1') === '', 'it left the panel');
     write(d, { 'db/001-first.sql': "create table orders (id integer primary key, what text); insert into orders values (1, 'tea');" });

@@ -39,9 +39,9 @@ function read(at, reach) {
 // One from what's there: pages already built, a program that npm starts, steps for a database. → it, or null: nothing it knows.
 function guess(at, name) {
   const parts = {}, has = (...p) => isFile(path.join(at, ...p));
-  const pages = ['dist', 'build', 'out', 'public', 'site', '.'].find((d) => has(d, 'index.html'));
   const steps = ['db', 'migrations', 'sql'].find((d) => { try { return fs.readdirSync(path.join(at, d)).some((f) => /\.sql$/.test(f)); } catch (e) { return false; } });
   const program = ['server', 'api', '.'].map((d) => { try { const p = JSON.parse(fs.readFileSync(path.join(at, d, 'package.json'), 'utf8')); return p.scripts && p.scripts.start ? { d, p } : null; } catch (e) { return null; } }).find(Boolean);
+  const pages = ['dist', 'build', 'out', 'public', 'site', ...(program && program.d === '.' ? [] : ['.'])].find((d) => has(d, 'index.html')); // (never a program's own folder: all of it would be a page)
   if (pages) parts.site = { kind: 'website', folder: pages };
   if (program) parts.api = { kind: 'program', folder: program.d, ...(program.p.dependencies && { install: has(program.d, 'package-lock.json') ? 'npm ci' : 'npm install' }), start: 'npm start', answers: pages ? '/api' : '/', ...(steps && { uses: ['data'] }) };
   if (steps) parts.data = { kind: 'database', steps };
@@ -105,15 +105,26 @@ class Online {
     return this.keep(name, { secrets: { ...(this.of(name) || {}).secrets, [key]: { item: item.id, title: item.title, ...(had && had.ok === item.id && { ok: item.id }) } } });
   }
   drop(name, key) { const { [key]: gone, ...secrets } = (this.of(name) || {}).secrets || {}; if (gone) this.keep(name, { secrets }); }
-  yes(name, { fee, keys = [] }) {
+  // keys: { KEY: the entry its card showed }. Another one named since isn't what they said yes to.
+  yes(name, { fee, keys = {} }) {
     const secrets = { ...(this.of(name) || {}).secrets };
-    for (const k of keys) secrets[k] = { ...secrets[k], ok: secrets[k].item };
+    for (const [k, item] of Object.entries(keys)) if (secrets[k] && secrets[k].item === item) secrets[k] = { ...secrets[k], ok: item };
     this.keep(name, { secrets, ...(fee && { yes: { fee, at: Date.now() } }) });
   }
 
+  // How it is now (x) has another id than the one known here: removed and made anew elsewhere, so it runs on other machines. What the
+  // user allowed was for the one before. (Ordered from here a moment ago, and its id not known yet: that's the one.)
+  met(name, x) {
+    const b = this.of(name);
+    if (!b || !x || b.id === x.id || (!b.id && this.ordered(x))) return;
+    const secrets = Object.fromEntries(Object.entries(b.secrets || {}).map(([k, { ok, ...s }]) => [k, s]));
+    this.keep(name, { id: x.kind === 'project' ? x.id : '', secrets, yes: null, online: null, last: null, moved: null, failed: null, sent: null });
+  }
+  ordered(x) { const by = (x.ordered_by || {}).jkt; return !!by && by === this.o.account.key().jkt; }
+
   // Seals each of those to every program of the project, and sends them. x: how it is now (show).
   async give(name, x, keys, agent, more) {
-    const b = this.of(name), programs = (x.parts || []).filter((p) => p.kind === 'program').map((p) => p.part), to = {};
+    const b = this.of(name), entry = Object.fromEntries(keys.map((k) => [k, ((b.secrets || {})[k] || {}).item])), programs = (x.parts || []).filter((p) => p.kind === 'program').map((p) => p.part), to = {};
     for (const p of programs) {
       const s = (x.seals || {})[p];
       if (!s) throw new Refused('not_ready', `The machine for ${p} is still starting.`);
@@ -124,16 +135,17 @@ class Online {
     }
     const set = {};
     for (const key of keys) {
-      if (!this.may(name, key)) throw new Refused('not_allowed', `The user hasn’t allowed ${key} for ${name}.`);
-      const value = this.o.vault.value(b.secrets[key].item);
+      if (!this.may(name, key) || b.secrets[key].item !== entry[key]) throw new Refused('not_allowed', `The user hasn’t allowed ${key} for ${name}.`);
+      const value = this.o.vault.value(entry[key]);
       set[key] = Object.fromEntries(Object.entries(to).map(([p, t]) => [p, SEAL.seal(JSON.stringify({ for: t.server, name: key, value }), t.jwk)]));
     }
     const r = await this.o.cloud.change('cloud', 'secrets', { agent, name, set }, more);
-    for (const key of keys) this.o.vault.used(b.secrets[key].item, name);
+    for (const key of keys) this.o.vault.used(entry[key], name);
     return r;
   }
   // What a version waits for and may have, sent as soon as its programs can be told: also when the command that began it is gone.
   async giveMissing(name, x, more) {
+    this.met(name, x);
     const keys = (x.secrets || []).filter((s) => !s.set).map((s) => s.name).filter((k) => this.may(name, k) && !(Date.now() - this.told.get(`${x.id} ${k}`) < 60000));
     if (!keys.length || (x.parts || []).some((p) => p.kind === 'program' && !(x.seals || {})[p.part])) return;
     for (const k of keys) this.told.set(`${x.id} ${k}`, Date.now()); // (it takes a moment until Cloud says it's set)
@@ -163,6 +175,7 @@ class Online {
   }
   // It's online with what was last sent (x: how it is now). at: which version of the project in Pylon that was.
   isOnline(name, x, task, at) {
+    this.met(name, x);
     this.keep(name, { id: x.id, yes: null, sent: null, moved: null, failed: null, ...(task && { task }), online: { version: x.version, at: Date.now(), from: at || '', by: ((this.of(name) || {}).sent || {}).by || '' } });
     this.took(name, x);
   }
@@ -192,13 +205,14 @@ class Online {
   look(name, anew) {
     const had = this.seen.get(name);
     if (had && had.now) return anew ? had.next = had.next || had.now.then(() => { had.next = null; return this.look(name); }) : had.now;
-    const s = had || {}, b = this.of(name);
+    const s = had || {}, b = this.of(name), id = (b || {}).id;
     this.seen.set(name, s);
     s.now = (async () => {
       try {
         const [x, v] = await Promise.all([this.o.cloud.get('cloud', 'show', { name }), this.o.cloud.get('cloud', 'versions', { name }).catch((e) => { if (e.down) throw e; return { versions: [] }; })]);
         // (Removed and brought back elsewhere, it has another id. Another kind of thing with its name isn't it.)
-        if (b && b.id && x.id !== b.id) { if (b.id !== (this.of(name) || {}).id) return; this.keep(name, { id: x.kind === 'project' ? x.id : '', online: null, last: null, moved: null, failed: null, sent: null }); if (x.kind !== 'project') return; }
+        if (id !== (this.of(name) || {}).id) return; // (ordered anew while this was asked: an answer of before)
+        if (id && x.id !== id) { this.met(name, x); if (x.kind !== 'project') return; }
         const was = JSON.stringify([s.x, s.versions]);
         Object.assign(s, { x, versions: v.versions || [], at: Date.now(), down: '' });
         this.took(name, x);

@@ -53,8 +53,8 @@ What outgrows its tier moves to the next by itself, where its offer says so: you
 What needs the user (signing in, a card, a higher limit) puts a card in your conversation, and waits. Rent what the job needs and say what it costs a month; remove only what the user wants gone.`;
 
 const OPTIONS = { order: ['name', 'tier', 'choice', 'files', 'from'], open: ['for'], logs: ['since'], restart: ['machine'], remove: ['copy'], change: ['tier', 'choice', 'files'], link: ['off'], limit: ['agent'],
-  online: ['check', 'note', 'tier', 'drop'], back: ['with-data'], secret: ['vault', 'remove'], domain: ['remove'] };
-const FLAGS = ['off', 'machine', 'check', 'with-data', 'remove']; // (they take no value)
+  online: ['check', 'note', 'tier', 'drop', 'update'], back: ['with-data'], secret: ['vault', 'remove'], domain: ['remove'] };
+const FLAGS = ['off', 'machine', 'check', 'with-data', 'remove', 'update']; // (they take no value)
 // What an agent can do about a refusal, beside the service's own sentence.
 const NEXT = {
   no_card: 'The user puts one in on a page: pyl cloud card.', card_failed: 'The user changes the card on a page: pyl cloud card.', limit_reached: 'pyl cloud limit shows it. A higher one: pyl cloud limit <dollars> opens the page where the user confirms it.',
@@ -116,7 +116,7 @@ function pack(at, reach, { kind = 'website', without, skip = () => false, see = 
 
 // o: { account, cloud, opener, open(url): in the user's browser, reach(file, writing, ctx), polls: how often a new thing is looked at (tests), asks: what needs the user
 //   (cloud-asks.js), ordered(id, task): a new thing is that conversation's,
-//   pylons: the user's Pylons in the cloud (cloud-pylon.js), online: their projects there (cloud-project.js), vault, work, edits: as that one takes them }
+//   pylons: the user's Pylons in the cloud (cloud-pylon.js), online: their projects there (cloud-project.js), vault, work, edits: as that one takes them, known(id): that project is here still }
 function commands(o) {
   const { account, cloud, opener, asks } = o, { signedIn, buy } = asks;
   const bad = (out) => ({ out, code: 64 });

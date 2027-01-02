@@ -40,7 +40,11 @@ function makePage(o) {
       case 'go-on': return asks.buy('pause', { ...who, on: false }, {});
       // A version from before, again, as a new one. tier: the user said yes to the higher one it needs.
       // (Its user did it here: its agent isn't woken for it.)
-      case 'back': online.keep(name, { failed: null, sent: { print: '', before: 0, at: '', by: '', here: true } }); return asks.buy('back', { ...who, version: Number(x.version), with_data: false, ...(x.tier && { tier: String(x.tier) }) }, {});
+      case 'back': {
+        const r = await asks.buy('back', { ...who, version: Number(x.version), with_data: false, ...(x.tier && { tier: String(x.tier) }) }, {});
+        online.keep(name, { failed: null, sent: { print: '', before: 0, at: '', by: '', here: true } }); // (only now: refused, what was on its way is still its agent's)
+        return r;
+      }
       case 'remove': return cloud.change('cloud', 'remove', { ...who, keep_copy: true });
       default: throw new Refused('misuse', `No ${x.do}.`);
     }
