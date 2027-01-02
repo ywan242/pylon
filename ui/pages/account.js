@@ -1,8 +1,8 @@
 'use strict';
 // “You” with a Pylon account: signing in with Google or an email address, its Macs, its ways in (docs/ACCOUNT.md has the calls;
-// you.js puts it on the first page and in Settings). Shown once the account's services are set (on); until then you.js draws
+// you.js puts it on the first page and in Settings). Shown once the account's address is set (on); until then you.js draws
 // Google's own sign-in. The code from the email stays in its field: no state, log or HTML of this page has it.
-const A = { v: { on: false }, more: null, typed: '', code: '', was: '', other: false, proven: '', sent: 0, wrong: false, mine: false, ask: '', busy: false };
+const A = { v: { on: false }, more: null, typed: '', code: '', was: '', other: false, proven: '', told: '', sent: 0, wrong: false, mine: false, ask: '', busy: false };
 const ACCT_USE = 'Optional. One account for all your Macs. Agents use its name and email to sign up for services and accept their terms.';
 const aico = (d, s, w) => `<svg class="ico" width="${s}" height="${s}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const MAIL = aico('<rect x="2" y="3.5" width="12" height="9" rx="1.5"/><path d="M2.5 4.5L8 9l5.5-4.5"/>', 18, 1.3); // (a Mac's is settings.js's LAPTOP)
@@ -21,8 +21,9 @@ function acctWays() {
 }
 function acctCode() {
   const v = A.v, over = v.word === 'code_over', soon = A.sent > Date.now();
-  const say = A.wrong ? aBad(v.word === 'wrong_code' ? 'Wrong code.' : v.say || v.fault) : over ? 'That code was too old. We sent a new one.' : 'Or type its code here.';
-  return aRow(MAIL, esc(v.address), '', (soon ? SENT : aBtn('Send again', 'again')) + aBtn('Change', 'change'))
+  const say = A.wrong ? aBad(v.say || v.fault || 'Wrong code.') : over ? 'That code was too old. We sent a new one.' : 'Or type its code here.';
+  // (More than that it was sent: while accounts aren't open to everyone, an address that may not sign in gets no email.)
+  return aRow(MAIL, esc(v.address), A.told === `We sent a code to ${v.address}.` ? '' : esc(A.told), (soon ? SENT : aBtn('Send again', 'again')) + aBtn('Change', 'change'))
     + aRow(IN, 'Open the link in the email', v.word === 'link_only' ? aBad(v.say) : say, v.word === 'link_only' ? '' : `<input class="ui-field code${A.wrong && v.word === 'wrong_code' ? ' error' : ''}" id="acctCode" inputmode="numeric" autocomplete="one-time-code" placeholder="Code" spellcheck="false" aria-label="Code"${v.step === 'checking' ? ' readonly' : ''}>`);
 }
 // Its rows, in every state. first: on the first page, where the signed-in account is one row.
@@ -104,6 +105,7 @@ function acctTook(v) {
     if (!v.step && (v.address || A.proven)) A.typed = v.address || A.proven; // (another way left halfway: the proven address needn't be typed again)
     if (!v.step) A.proven = '';
     if (v.step === 'code' && at !== 'code') A.sent = 0;
+    if (v.step !== 'code') A.told = ''; else if (!v.word && v.say) A.told = v.say;
   }
   if (v.signedIn) Object.assign(A, { typed: '', code: '', other: false, proven: '' }); else Object.assign(A, { more: null, ask: '' });
   acctPut();
