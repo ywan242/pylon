@@ -49,7 +49,8 @@ trap 'rm -rf "$run" "$STATE"/seen.*; as_him 60 rm -rf "$copies"' EXIT
 trap 'exit 143' TERM INT
 
 # Where the backups are. Made once: gone later (a disk that isn't there), an empty new one would look like all is well.
-if ! restic cat config >/dev/null 2>"$errors"; then
+# (--no-lock: one that lost its power while it cleared old ones left all of it locked; that's undone below.)
+if ! restic cat config --no-lock >/dev/null 2>"$errors"; then
   [ ! -e "$STATE/made" ] || fail "The backups can’t be opened: $(words)"
   restic init -q 2>"$errors" || fail "The place for backups can’t be made: $(words)"
 fi
