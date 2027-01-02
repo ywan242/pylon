@@ -139,6 +139,8 @@ class Connections extends EventEmitter {
     }
     // An app's icon is always Pylon's current one (it was saved with the app when added).
     for (const c of this.items) if (c.kind === 'app' && APPS[c.app]) { c.icon = APPS[c.app].icon; c.iconSmall = APPS[c.app].iconSmall; if (c.app === 'builder') c.name = APPS.builder.name; }
+    // And where it is, as it is now: a Mac's Pylon may have been brought back on a server.
+    for (const c of this.items) if (c.kind === 'app' && /^On (this Mac|your server)$/.test(c.stateNote || '')) c.stateNote = `On ${HERE}`;
     this.tasks = KEEP.readJson(this.tasksFile, [], KEEP.isList);
     // Each task keeps its steps in a file of its own, agents/<id>.json here, with what changed since
     // beside it (stepfile.js); tasks.json holds the rest of it. Steps still in tasks.json (from a Pylon that kept them
