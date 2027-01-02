@@ -60,6 +60,7 @@ try {
       ok(!told(c), `on ${on} this is taken for a write to ~/${told(c)}: ${c}`);
     for (const c of ['echo x >> ~/.bashrc', 'echo x > "$HOME/.bashrc"', 'echo x >"$HOME"/.bashrc', 'echo "it\'s" >| ${HOME}/.bashrc', 'echo x | tee -a a ~/.bashrc', 'if true; then sudo tee ~/.bashrc; fi', "cat >> ~/.bashrc <<'E'\nx\nE", "cat > a <<'E'\n'\nE\necho x > ~/.bashrc", 'echo "a" # it\'s\necho x &> ~/.bashrc'])
       ok(told(c) === '.bashrc', `on ${on} this isn’t seen to write to ~/.bashrc: ${c}`);
+    for (const c of ['$(', '(', '"$(', '`(']) { let said = 'it threw'; try { said = HOME.shutWrite(`echo "${c.repeat(50000)}`) + HOME.shutWrite(`echo ${c.repeat(50000)}`); } catch (e) { /* said */ } ok(said === '', `on ${on} 50,000 ${c} in a command: ${said}`); }
     for (const [c, back] of [['source ~/.bashrc; git push', 'git@github.com: Permission denied (publickey).'], ['. ~/.nvm/nvm.sh && npm run build', "Error: EACCES: permission denied, open '/etc/x'"], ['cat ~/.gitconfig; touch /x', `${home}/.bashrc\ntouch: /x: Operation not permitted`]])
       ok(!HOME.shutCommand(c, back), `on ${on} the wrong reason for: ${back}`);
     ok(/^~\/\.bashrc is closed/.test(HOME.shutCommand('sh install.sh', `one\ninstall.sh: line 3: ${home}/.bashrc: Operation not permitted`)), `on ${on} no word about a closed file a script was refused`);

@@ -195,7 +195,9 @@ const words = (x) => `~/${x.at} is closed to agents${mac() ? '' : ' on a server'
 // Only when it's sure (shell-words.js), also of where home is.
 function shutWrite(command) {
   if (/\bHOME=/.test(command)) return '';
-  for (const w of WORDS.writes(command)) { const p = told(w), x = p && inOne(p); if (x) return words(x); }
+  let l = [];
+  try { l = WORDS.writes(command); } catch (e) { return ''; } // (thousands of ( in one another: no room left to count them)
+  for (const w of l) { const p = told(w), x = p && inOne(p); if (x) return words(x); }
   return '';
 }
 // What came back of a command that ran: only when a line of it says it was refused, and names one of these.
