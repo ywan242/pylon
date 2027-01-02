@@ -7,10 +7,12 @@ There's no screen yet: what one needs is below.
 | File | What's in it |
 |---|---|
 | src/cloud-pylon.js | ordering one, connecting, how it is, bringing it back; `view()` and `act()` for a screen |
+| src/cloud-pylon-cmd.js | what `pyl cloud` says and does for one, and what the agent that ordered it hears |
 | src/cloud-keys.js | the sealed file, and this device's keys to the backups |
 | src/cloud-seal.js | seals (JWE) to and from the machine, whether a seal is that machine's, keys of 28 letters |
 | src/on-server-keys.js | on the rented machine: takes the devices' keys and hands them to root |
 | scripts/check-cloud-pylon.js | all of it with a Cloud and machines played in it (`npm run check`) |
+| scripts/check-cloud-pylon-cmd.js | its commands, the same way |
 
 ## Connecting
 
@@ -47,6 +49,18 @@ for a while. Pylon checks that, and gives the key only on the user's click: that
 - `pyl cloud bring-back <name>`: an agent may ask; the card's button does it.
 - Every device lost: the key on paper is typed (`key` with `paper`), and the machine makes one link for this new device, once the key has
   opened the backup.
+
+## For an agent
+
+In `pyl cloud`, hooked into cloud-cmd.js and cloud-events.js:
+
+- `order pylon --name <name>` ends when it's ready or waits for a key, not when it runs: it runs, and is paid, once the user's Mac is
+  connected. `show` says how the setting up goes, whether this Mac is connected, its version, disk, memory and last backup; nothing sealed.
+- `restart <name> [--machine]` and `update <name>` wait for the machine's word on it, two minutes at most.
+- `remove <name>` makes a last backup first. That fails, or no device has a key to it (`no_key`): nothing is removed.
+  `--copy last` (the last good one) and `--copy none` only go through on the user's own click on a card.
+- The one that ordered it hears `ready`, `needs_key`, `remove_failed`, `start_failed`, and `machine` when it was restarted by itself or a key
+  didn't open it. What its command is waiting for is in that command's answer, and isn't told again.
 
 ## For a screen
 

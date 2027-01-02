@@ -8,6 +8,7 @@ const zlib = require('zlib');
 const { Refused } = require('./account');
 const { wait } = require('./cloud');
 const WORDS = require('./cloud-words');
+const PYLON = require('./cloud-pylon-cmd');
 const { flat, money, micros, fee, day, line } = WORDS;
 
 const HELP = `pyl cloud — websites, servers, storage and databases, rented for the user: a monthly fee for each (some are free), on one bill.
@@ -30,6 +31,8 @@ Pylon signs in and opens them by itself: no keys, no passwords.
   pyl cloud link <website> <name> [--off]    let a website use a database or storage
   pyl cloud pause <name> · go-on <name>      stop it, keep its data (its fee goes on); start it again
   pyl cloud remove <name>                    give it up: no fee from the next bill. A copy of its data is kept for a while
+  pyl cloud restart <name> [--machine]       a Pylon of theirs in the cloud: start it again, or its whole machine. What its agents do stops
+  pyl cloud update <name>                    its newer version
   pyl cloud bring-back <name>                a Pylon of theirs in the cloud waits for the key to its backup: asks the user, who alone can give it
   pyl cloud cancel <name>                    cut everyone who has it open now, on every Mac
   pyl cloud bills [<number>]                 the next bill and what's on it, the card, the bills before; one of those
@@ -41,7 +44,7 @@ Pylon signs in and opens them by itself: no keys, no passwords.
 What outgrows its tier moves to the next by itself, where its offer says so: you hear it at 80% and when it moves.
 What needs the user (signing in, a card, a higher limit) puts a card in your conversation, and waits. Rent what the job needs and say what it costs a month; remove only what the user wants gone.`;
 
-const OPTIONS = { order: ['name', 'tier', 'choice', 'files'], open: ['for'], logs: ['since'], change: ['tier', 'choice', 'files'], link: ['off'], limit: ['agent'] };
+const OPTIONS = { order: ['name', 'tier', 'choice', 'files'], open: ['for'], logs: ['since'], restart: ['machine'], remove: ['copy'], change: ['tier', 'choice', 'files'], link: ['off'], limit: ['agent'] };
 // What an agent can do about a refusal, beside the service's own sentence.
 const NEXT = {
   no_card: 'The user puts one in on a page: pyl cloud card.', card_failed: 'The user changes the card on a page: pyl cloud card.', limit_reached: 'pyl cloud limit shows it. A higher one: pyl cloud limit <dollars> opens the page where the user confirms it.',
@@ -53,6 +56,7 @@ const NEXT = {
 const NEEDS = {
   order: (w, x) => (!x.name ? 'Give it a name: pyl cloud order <offer> --name <name>' : !/^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/.test(x.name) ? 'A name has lowercase letters, digits and hyphens, 40 at most.' : ''),
   change: (w, x) => (!x.tier && !x.files && !Object.keys(x.choice).length ? 'Say what changes: --tier <tier>, --files or --choice <word>=<value>.' : ''),
+  remove: (w, x) => (x.copy && !['last', 'none'].includes(x.copy) ? '--copy is last or none, for a Pylon in the cloud: left out, a last backup is made and kept.' : ''),
   link: (w) => (!w[1] ? 'pyl cloud link <website> <name> [--off]' : ''),
 };
 const KEEPS_OUT = /^(node_modules|\.(?!well-known$).*)$/; // never in a website's files: what begins with a dot can hold secrets (.env, .git)
@@ -106,7 +110,7 @@ function commands(o) {
       const m = /^--([a-z-]+)(?:=([\s\S]*))?$/.exec(argv[i]);
       if (!m) { words.push(argv[i]); continue; }
       if (!can.includes(m[1])) throw new Refused('misuse', `pyl cloud ${sub} has no ${argv[i].split('=')[0]}.${can.length ? ` It has ${can.map((x) => '--' + x).join(', ')}.` : ''}`);
-      if (m[1] === 'off') { opt.off = true; continue; }
+      if (m[1] === 'off' || m[1] === 'machine') { opt[m[1]] = true; continue; }
       const v = m[2] !== undefined ? m[2] : argv[++i];
       if (v === undefined || v === '') throw new Refused('misuse', `--${m[1]} needs a value.`);
       if (m[1] !== 'choice') { opt[m[1]] = v; continue; }
@@ -123,7 +127,7 @@ function commands(o) {
     await asks.open(r);
     return { out: `${what} It’s open in the user’s browser, and good for half an hour. Nothing has changed until they’re done there.`, code: 0 };
   }
-  const all = (x) => WORDS.all(x, account.key().jkt);
+  const P = PYLON.commands(o), all = (x) => (x.kind === 'pylon' ? P.all(x) : WORDS.all(x, account.key().jkt));
   // A tier as its offer writes it: “basic” is Basic. What isn't there goes as it is, and Cloud says which there are.
   const tierOf = (name, l) => l.find((t) => t.toLowerCase() === String(name).toLowerCase()) || name;
   // A change answers at once with a state on the way; this waits for where it gets to, two minutes at most.
@@ -165,6 +169,7 @@ function commands(o) {
       const what = { agent, offer: x.offer, rate: x.rate, name: opt.name, choices: opt.choice, ...(tier && { tier }) };
       const made = await (x.kind === 'pylon' ? o.pylons.order(what, ctx) : buy('new', what, ctx)); // (this Mac connects with that one by itself)
       if (ctx.task && o.ordered) o.ordered(made.id, ctx.task);
+      if (x.kind === 'pylon') return P.ordered(made, opt.name, ctx, more);
       let y;
       try { y = await settled(opt.name, ctx.signal, `Ordered: ${opt.name}, ${fee(made.month_micros)}.`); } catch (e) { if (e.word === 'not_found') throw await notMade(made, opt.name, more); throw e; }
       const moving = MOVING.includes(y.state);
@@ -203,7 +208,10 @@ function commands(o) {
       const x = await settled(words[0], ctx.signal, `${words[0]} was told to go on.`);
       return { out: all(x), code: x.state === 'paused' ? 1 : 0 };
     },
-    async remove({ words, agent, ctx, more }) {
+    restart: (c) => P.restart(c),
+    update: (c) => P.update(c),
+    async remove({ words, opt, agent, ctx, more }) {
+      if (opt.copy || o.pylons.is(words[0])) return P.remove({ words, opt, agent, ctx, more });
       // (Removed already, by a command whose answer was lost: its copy is there, and that's said as if it were just now.)
       const r = await cloud.change('cloud', 'remove', { agent, name: words[0], keep_copy: true }, more).catch(async (e) => { const c = e.word === 'not_ready' && await cloud.get('cloud', 'show', { name: words[0] }, more); if (c && c.state === 'copy') return { copy_until: c.data_goes || c.copy_until, fee_until: c.fee_until }; throw e; });
       opener.forget(words[0]);

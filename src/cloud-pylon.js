@@ -7,6 +7,7 @@
 const crypto = require('crypto');
 const { Refused } = require('./account');
 const SEAL = require('./cloud-seal');
+const { Waited } = require('./cloud-pylon-cmd');
 
 const COMING = ['creating', 'starting'], GONE = ['gone', 'failed'];
 const RETRY = 30000, LOST = 10 * 60000; // LOST: a new link was asked for; until this is over the old one may still be shown
@@ -18,7 +19,7 @@ class Pylons {
   //   open(r): a page of Payment's in the browser, retry: ms (tests),
   //   devices: { read(text) → a link or null, join(link, id) → the connection, throws with code, has(home), by(id): made for that thing, show(home) } }
   constructor(o) {
-    this.o = o; this.seen = new Map(); this.said = new Map(); this.going = new Map(); this.joins = new Set();
+    this.o = o; this.seen = new Map(); this.said = new Map(); this.going = new Map(); this.joins = new Set(); this.waited = new Waited();
     this.down = ''; this.at = 0; this.timer = null; this.looking = null; this.again = false; this.me = '';
   }
   who() { const i = this.o.account.in(); return i && this.o.account.where().cloud ? crypto.createHash('sha256').update(JSON.stringify([i.iss, i.sub])).digest('base64url') : ''; }
@@ -97,13 +98,16 @@ class Pylons {
     try { this.goOn(r); } catch (e) { console.error('A Pylon in the cloud:', e.message); }
   }
   soon(ms = this.o.retry || RETRY) { clearTimeout(this.timer); this.timer = setTimeout(() => this.look(), ms); if (this.timer.unref) this.timer.unref(); }
-  // An event of Cloud's (cloud-events.js).
+  // An event of Cloud's (cloud-events.js). → true: an agent's command answers it
   heard(e) {
     if (e.what !== 'missed' && !NEWS.includes(e.what) && !this.seen.has(e.id) && !this.of(e.id)) return;
     if (e.what === 'machine' && e.result) this.said.set(e.id, { do: e.do, result: e.result, why: e.why || '', at: Date.now() });
     if (['remove_failed', 'start_failed'].includes(e.what)) this.said.set(e.id, { do: e.what === 'remove_failed' ? 'remove' : 'start', result: 'failed', why: e.why || '', at: Date.now() });
     this.look();
+    return this.waited.takes(e);
   }
+  connectedTo(id) { return !!this.home(this.of(id) || { id }); }
+  is(name) { return [...this.seen.values()].some((r) => r.name === name); }
   home(m) { const h = (this.o.devices.has(m.home) && m.home) || this.o.devices.by(m.id); return h || ''; }
   here(r) { return (r.ordered_by || {}).jkt === (this.o.account.key() || {}).jkt; }
   // What's next for one, from how it is.
