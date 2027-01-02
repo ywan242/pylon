@@ -16,6 +16,7 @@ const GIT = require('./git');
 const KEEP = require('./keep');
 const GUARD = require('./guard');
 const BELT = require('./seatbelt');
+const { HERE } = require('./where');
 
 const BIG = 50e6; // bytes: a bigger file isn't kept in versions
 // Never kept: what's fetched or built again, and what may hold a key.
@@ -229,7 +230,7 @@ class Projects {
   // at: an agent's copy (spot), with a list of its own; none: Code.
   async git(id, args, input, at) {
     const env = await this.o.env(), bin = GIT.own() || GIT.find(env.PATH), work = at ? at.work : this.code(id);
-    if (!bin) throw Object.assign(new Error('There’s no git on this Mac.'), { code: 'NOGIT' });
+    if (!bin) throw Object.assign(new Error(`There’s no git on ${HERE}.`), { code: 'NOGIT' });
     // Only what's said here: not the person's git settings, nor anything a file in Code asks for.
     const own = { PATH: env.PATH, HOME: this.gitDir(id), GIT_DIR: this.gitDir(id), GIT_WORK_TREE: work, ...(at ? { GIT_INDEX_FILE: at.index } : {}), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'en_US.UTF-8' };
     const conf = ['core.hooksPath=/dev/null', 'core.fsmonitor=false', 'core.autocrlf=false', 'core.quotePath=false', 'core.precomposeUnicode=true', 'gc.auto=0', 'protocol.allow=never', 'submodule.recurse=false', 'diff.ignoreSubmodules=all', 'commit.gpgSign=false', 'advice.addEmbeddedRepo=false'];
@@ -415,7 +416,7 @@ class Projects {
       const c = this.copies(id)[task], at = this.spot(id, task);
       if (!c) return {};
       if (this.joins === undefined) await this.look();
-      if (!this.joins) throw new Error('this Mac’s git is too old for it');
+      if (!this.joins) throw new Error(`${HERE}’s git is too old for it`);
       if (c.made && fs.existsSync(at.work) && fs.existsSync(at.index)) return this.join(id, task, null, by);
       const head = await this.settle(id, by), up = path.dirname(at.work), old = fs.existsSync(at.work) ? c.dir : '';
       Object.assign(c, { made: false, clash: undefined, held: undefined, tries: 0 });

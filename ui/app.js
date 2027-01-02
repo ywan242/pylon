@@ -93,7 +93,7 @@ function menuItems() {
     const w = S.ws && S.ws.list.find((x) => x.id === RM.id);
     if (!w) return '';
     if (RM.confirm) return conf(`Archive <b>${esc(w.name)}</b>? It leaves the list with its agents and tasks. Nothing is deleted: its folder stays where it is, and Settings › Archived agents brings it back.`, 'ws-archive-yes', 'Archive');
-    return mi('agent-new', 'plus', 'New agent here') + mi('project-new', 'box', 'New project here') + mi('rename', 'pen', 'Rename') + mi('ws-conns', 'plug', 'Connections') + mi('ws-memory', 'memo', 'Memory') + mi('ws-reveal', 'folder', 'Show in Finder')
+    return mi('agent-new', 'plus', 'New agent here') + mi('project-new', 'box', 'New project here') + mi('rename', 'pen', 'Rename') + mi('ws-conns', 'plug', 'Connections') + mi('ws-memory', 'memo', 'Memory') + (window.ui.server ? '' : mi('ws-reveal', 'folder', 'Show in Finder'))
       + (S.ws.list.length > 1 ? sep + mi('delete', 'archive', 'Archive workspace…') : '');
   }
   if (RM.kind === 'project') {
@@ -101,7 +101,7 @@ function menuItems() {
     if (!p) return '';
     if (p.there) return RM.confirm ? conf(`Archive <b>${esc(p.name)}</b>? It leaves the list with its agents, and ${esc(p.there.from)} would have to invite you again. Your conversations are kept in Settings › Archived agents.`, 'project-archive-yes', 'Archive') : (S.ws.list.length > 1 ? subm('move', 'Move to workspace') + sep : '') + mi('delete', 'archive', 'Archive project…');
     if (RM.confirm) return conf(`Archive <b>${esc(p.name)}</b>? It leaves the list with its agents. Nothing is deleted: its files and changes are kept, and Settings › Archived agents brings it back.`, 'project-archive-yes', 'Archive');
-    return mi('project-agent', 'plus', 'New agent here') + mi('rename', 'pen', 'Rename') + mi('project-reveal', 'folder', 'Show in Finder') + sep + mi('delete', 'archive', 'Archive project…');
+    return mi('project-agent', 'plus', 'New agent here') + mi('rename', 'pen', 'Rename') + (window.ui.server ? '' : mi('project-reveal', 'folder', 'Show in Finder')) + sep + mi('delete', 'archive', 'Archive project…');
   }
   if (RM.kind === 'pin') return PINS.menu(mi, RM.id);
   const t = (S.tasks || []).find((x) => x.id === RM.id);

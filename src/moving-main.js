@@ -593,7 +593,7 @@ function movable() {
     const l = agentsLive().filter((t) => movesAt(t) && wsOfTask(t) === w.id), ps = projects().live().filter((p) => p.ws === w.id), mine = ps.some(ofPylon);
     const tied = l.filter((t) => ((t.access || {}).folders || []).some((f) => f && typeof f.path === 'string' && f.on !== false && !KEEP.within(f.path, workspaces.root)));
     return { ws: w.id, name: w.name, ais: [...new Set(l.map((t) => t.agent || 'claude'))], agents: l.map((t) => t.name), projects: ps.filter((p) => !ofPylon(p)).map((p) => p.name), archived: conns.tasks.filter((t) => putAway(t) && wsOfTask(t) === w.id).length, busy: l.filter(atWork).map((t) => t.name),
-      stays: mine ? 'Changes this Pylon itself' : tied.length ? `${list(tied.map((t) => t.name))} ${tied.length === 1 ? 'uses' : 'use'} folders on this Mac` : '' };
+      stays: mine ? 'Changes this Pylon itself' : tied.length ? `${list(tied.map((t) => t.name))} ${tied.length === 1 ? 'uses' : 'use'} folders on ${require('./where').HERE}` : '' };
   });
 }
 // opts.keysSeen: the user said that files saved earlier that may hold keys may go along.

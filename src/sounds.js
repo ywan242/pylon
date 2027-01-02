@@ -94,7 +94,7 @@ function setUp({ findCodex, codexAuth, liveModel }) {
   // Makes it and saves it as out (.wav or .m4a); more takes: <name>-2 and so on. o: { seconds, say, takes, signal }.
   async function make(what, out, o) {
     const t0 = Date.now(), r = await ready();
-    if (!r.signedIn) throw new Error(r.installed ? 'Sounds need Codex signed in with ChatGPT (Settings › AI), on a paid plan.' : 'Sounds are made through Codex, which isn’t on this Mac: install it in Settings › AI, and sign in with ChatGPT.');
+    if (!r.signedIn) throw new Error(r.installed ? 'Sounds need Codex signed in with ChatGPT (Settings › AI), on a paid plan.' : `Sounds are made through Codex, which isn’t on ${require('./where').HERE}: install it in Settings › AI, and sign in with ChatGPT.`);
     const c = await findCodex(), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pylon-sound-'));
     try {
       // Somewhere it can be saved, before it's made and paid for.

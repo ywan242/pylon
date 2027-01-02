@@ -8,6 +8,7 @@ const path = require('path');
 const fs = require('fs');
 const SOUNDS = require('./sounds');
 const { picture } = require('./convert');
+const { HERE } = require('./where');
 const os = require('os');
 // Handed in (main.js, give):
 //   ai-main: claudeDefaultModel agentName
@@ -165,7 +166,7 @@ function toolsOf(id) {
 async function toolsCmd(argv, who, ctx) {
   const [sub, ...rest] = argv;
   const flag = (n) => { const i = rest.indexOf('--' + n); return i >= 0 ? String(rest[i + 1] || '') : ''; };
-  if (!sub || sub === 'list' || sub === 'ls') { await setup.refresh(); return { out: ['On this Mac:', setup.memo(), ...toolsOf(ctx.task), '\nMissing one? Install it: pyl tools help says how and where.'].join('\n'), code: 0 }; }
+  if (!sub || sub === 'list' || sub === 'ls') { await setup.refresh(); return { out: [`On ${HERE}:`, setup.memo(), ...toolsOf(ctx.task), '\nMissing one? Install it: pyl tools help says how and where.'].join('\n'), code: 0 }; }
   if (sub === 'help' || sub === '--help') return { out: AREA_HELP.tools, code: 0 };
   if (sub === 'workflow' && ctx.crew) return { out: 'These tools are for the task\'s own agent, not for a member of its crew. Do it with the shell and pyl, or say in your answer what you need.', code: 3 };
   if (sub === 'workflow') return ctx.task ? { out: agentTools(ctx.task), code: 0 } : { out: 'pyl tools workflow is for an agent, from its own conversation.', code: 64 };
@@ -179,7 +180,7 @@ async function toolsCmd(argv, who, ctx) {
     const t = setup.list().find((x) => x.cmd === name || x.id === name);
     if (!t) return { out: `“${name}” isn’t on the list (pyl tools). Put it there first: pyl tools add ${name} --install "<how>".`, code: 64 };
     if (t.ok) return { out: `${t.name} is installed (${t.version || 'yes'}).`, code: 0 };
-    const yes = t.free || await approve({ kind: 'change', who, host: 'Pylon', task: ctx.task, title: `install ${t.cmd} on this Mac`, detail: `${t.runs || t.name}${t.needs.length ? `\n(${t.needs.join(', ')} first)` : ''}`, mono: true, yes: 'Install' });
+    const yes = t.free || await approve({ kind: 'change', who, host: 'Pylon', task: ctx.task, title: `install ${t.cmd} on ${HERE}`, detail: `${t.runs || t.name}${t.needs.length ? `\n(${t.needs.join(', ')} first)` : ''}`, mono: true, yes: 'Install' });
     if (!yes) return { out: 'The user didn’t allow it.', code: 1 };
     await setup.install(t.id, t.runs);
     // Waits for it (and what it needs): up to 20 minutes.

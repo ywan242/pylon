@@ -116,7 +116,7 @@ function makeKeeper({ vault, conns, approve, sshDir, downloadsDir, checkSsh, onV
     // is what they asked for, so no card; nor for one in place of a key that was refused. Replacing a key that works asks.
     const first = asked && c && (!c[slotFor({ kind }, c)] || keyRefused(c));
     const ok = first ? 'allow' : await approve({ kind: 'vault-keep', who, task, host: '', conn: c ? c.id : '',
-      ask: `Save this ${thing} to your vault?`, what: `${title ? `“${title}”` : `From ${from || 'this Mac'}`}${c ? ` · for ${c.name}` : ''}`, yes: 'Save', no: 'Don’t save' });
+      ask: `Save this ${thing} to your vault?`, what: `${title ? `“${title}”` : `From ${from || require('./where').HERE}`}${c ? ` · for ${c.name}` : ''}`, yes: 'Save', no: 'Don’t save' });
     if (ok !== 'allow') return refused(ok, `keeping ${what}`);
     const item = make();
     if (onVault) onVault();

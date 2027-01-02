@@ -151,7 +151,7 @@ async function clearData(what) {
   const stores = allStores().map((p) => session.fromPartition(p));
   if (what === 'cache') { for (const ses of stores) await ses.clearCache(); return 'Cleared the cache.'; }
   if (what === 'cookies') { await mailNow().everyOut(async () => { for (const ses of stores) await ses.clearStorageData({ storages: ['cookies'] }); }); for (const c of conns.list()) if (c.kind === 'web') conns.setState(c.id, { state: '', note: 'Signed out' }); pushState(); return 'Signed out of every website.'; }
-  if (what === 'storage') { for (const ses of stores) await ses.clearStorageData({ storages: ['localstorage', 'indexdb', 'serviceworkers', 'cachestorage', 'websql'] }); return 'Cleared what sites keep on this Mac.'; }
+  if (what === 'storage') { for (const ses of stores) await ses.clearStorageData({ storages: ['localstorage', 'indexdb', 'serviceworkers', 'cachestorage', 'websql'] }); return `Cleared what sites keep on ${require('./where').HERE}.`; }
   // Settings › Privacy: two at once.
   if (what === 'browsing') { await clearData('storage'); await clearData('cache'); return 'Cleared browsing data.'; }
   if (what === 'seen') { await clearData('shots'); await clearData('activity'); return 'Cleared what agents saw.'; }

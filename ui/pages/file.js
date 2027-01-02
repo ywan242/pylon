@@ -37,9 +37,9 @@ function frame() {
     { id: 'more', icon: 'more', title: 'More', menu: MORE() },
   ] });
 }
-const MORE = () => { if (fsheet && editor) return sheetMore(); const ex = exportsOf().filter((x) => !x.sep).map((x) => ({ id: 'x:' + x.id, label: `Export as ${x.label}` })); return [...(canReload ? [{ id: 'reload', label: 'Reload' }, { sep: true }] : []), ...ex, ...(ex.length ? [{ sep: true }] : []), ...PIN.items(), { id: 'reveal', label: 'Show in Finder' }]; };
+const MORE = () => { if (fsheet && editor) return sheetMore(); const ex = exportsOf().filter((x) => !x.sep).map((x) => ({ id: 'x:' + x.id, label: `Export as ${x.label}` })); return [...(canReload ? [{ id: 'reload', label: 'Reload' }, { sep: true }] : []), ...ex, ...(ex.length ? [{ sep: true }] : []), ...PIN.items(), ...window.ui.finder({ id: 'reveal', label: 'Show in Finder' })]; };
 function act(id) { if (id === 'comment') { if (CM) CM.toggle(); } else if (id === 'reload') render(); else if (id === 'reveal') fileAct(id); else if (id.startsWith('x:')) exportAs(id.slice(2)); else if (id === 'share') sharePop($('pbMore'), 'sheets', fsheet, $('pbName').textContent); else PIN.act(id); }
-const sheetMore = () => [...(inSheets && info.ext === 'xlsx' ? [{ id: 'share', label: 'Share…' }, { sep: true }] : []), ...SHEET_EXPORT.map((x) => ({ id: 'x:' + x.id, label: `Export as ${x.label}` })), { sep: true }, ...PIN.items(), { id: 'reveal', label: 'Show in Finder' }];
+const sheetMore = () => [...(inSheets && info.ext === 'xlsx' ? [{ id: 'share', label: 'Share…' }, { sep: true }] : []), ...SHEET_EXPORT.map((x) => ({ id: 'x:' + x.id, label: `Export as ${x.label}` })), { sep: true }, ...PIN.items(), ...window.ui.finder({ id: 'reveal', label: 'Show in Finder' })];
 // (One of Sheets' own, a file in Files or in a project, or one an agent showed.)
 const PIN = pinsOf(() => (fnote ? null : fsheet ? (inSheets ? { kind: 'sheet', item: fsheet.split('/').pop() } : null) : ff ? { kind: 'doc', item: (params.get('pj') ? `pj:${params.get('pj')}/` : '') + ff } : { kind: 'shown', item: `${task}/${fname}` }), frame);
 Frame.on(act);
@@ -59,7 +59,7 @@ async function exportAs(as) {
   if (r && r.saved) toast('Exported');
 }
 function empty(text) {
-  view.innerHTML = `<div class="ui-empty"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/></svg><p>${esc(text)}</p><button class="ui-button" data-reveal>Show in Finder</button></div>`;
+  view.innerHTML = `<div class="ui-empty"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/></svg><p>${esc(text)}</p>${window.ui.server ? '' : '<button class="ui-button" data-reveal>Show in Finder</button>'}</div>`;
 }
 function loadScript(src) {
   return new Promise((ok, bad) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => bad(new Error('Couldn’t load ' + src)); document.head.appendChild(s); });

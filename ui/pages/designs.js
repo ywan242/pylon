@@ -42,7 +42,7 @@ function card(d) {
 }
 function render() {
   const n = D.list.length;
-  putList(pageBar({ title: 'Designs', count: n || '', comment: !!n, more: !!n }),
+  putList(pageBar({ title: 'Designs', count: n || '', comment: !!n, more: !!n && !window.ui.server }),
     n ? `<div class="icol"><div class="dgrid">${D.list.map(card).join('')}</div></div>` : emptyState(FRAME, 'No designs yet', 'Ask any agent to design a screen, a card or a page.'));
   fit();
   if (CM) CM.get();

@@ -72,7 +72,7 @@ const PIN = pinsOf(() => ({ kind: 'dashboard', item: ITEM }), () => { if (S.d) f
 const moreItems = () => [
   ...(S.d.tiles.some((t) => t.state === 'kept') ? [{ id: 'refresh', label: 'Refresh now', run: refreshAll }] : []),
   ...PIN.items(),
-  { id: 'finder', label: 'Show in Finder', run: () => call('dash-reveal', { item: ITEM }) },
+  ...window.ui.finder({ id: 'finder', label: 'Show in Finder', run: () => call('dash-reveal', { item: ITEM }) }),
 ];
 function fresh() {
   const n = S.d.tiles.length;

@@ -11,7 +11,7 @@ function row(d) {
 }
 function render() {
   const n = D.list.length;
-  putList(pageBar({ title: 'Dashboards', count: n || '', comment: !!n, more: !!n }),
+  putList(pageBar({ title: 'Dashboards', count: n || '', comment: !!n, more: !!n && !window.ui.server }),
     n ? `<div class="icol"><div class="irows">${D.list.map(row).join('')}</div></div>` : emptyState(CHART, 'No dashboards yet', 'Ask any agent for one, like “my shop’s orders today”.'));
   if (CM) CM.get();
 }

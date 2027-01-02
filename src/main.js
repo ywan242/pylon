@@ -349,8 +349,8 @@ async function start() {
           return;
         }
         if (got) { got.done = true; pylon.keyless(got); }
-        prompt({ tab: at && tabs.get(at.id) ? at.id : '', type: 'ack', tone: 'done', from: 'Downloads', state: '', title: `Downloaded ${path.basename(f)}`, detail: `In your Downloads folder.`,
-          buttons: [{ id: 'show', label: 'Show in Finder', primary: true }, { id: 'ok', label: 'OK' }], fade: true }, (c) => { if (c === 'show') shell.showItemInFolder(f); });
+        prompt({ tab: at && tabs.get(at.id) ? at.id : '', type: 'ack', tone: 'done', from: 'Downloads', state: '', title: `Downloaded ${path.basename(f)}`, detail: `In ${require('./where').server ? 'the Downloads folder on your server' : 'your Downloads folder'}.`,
+          buttons: [...(require('./where').server ? [] : [{ id: 'show', label: 'Show in Finder', primary: true }]), { id: 'ok', label: 'OK' }], fade: true }, (c) => { if (c === 'show') shell.showItemInFolder(f); });
       });
       return;
     }

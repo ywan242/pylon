@@ -154,5 +154,5 @@ async function acctDo(what, d) {
   if (what === 'change') A.typed = address;
   acctTook(v);
   if (what === 'change' && $('acctMail')) { $('acctMail').focus(); $('acctMail').select(); }
-  if (v.listed) toast('Signed out here. The account still lists this Mac, as its service didn’t answer.');
+  if (v.listed) toast(`Signed out here. The account still lists this ${window.ui.server ? 'server' : 'Mac'}, as its service didn’t answer.`);
 }

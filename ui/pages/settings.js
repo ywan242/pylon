@@ -281,6 +281,7 @@ function renderWelcome() {
 /* ---------- This Mac ---------- */
 function renderMac() {
   if (WELCOME) renderWelcome();
+  $('mac').hidden = document.querySelector('#nav [data-s="mac"]').hidden = window.ui.server; // (a server is always on)
   $('mac').innerHTML = head('This Mac') + '<div class="group">'
     + (S.atLogin ? row('Start when you log in', 'In the background, without opening its window.', `<button class="ui-switch ${S.atLogin.on ? 'on' : ''}" role="switch" aria-checked="${S.atLogin.on}" aria-label="Start when you log in" data-login="${!S.atLogin.on}"></button>`) : '')
     + row('Keep it awake while plugged in', '', toggle('keepAwake', S.s.keepAwake)) + '</div>';
@@ -311,7 +312,7 @@ function renderSetup() {
     const r = t.ok ? (t.added ? btn('Remove', 'setup-remove', { id: t.id }, 'small quiet') : '') : t.state === 'installing' || t.state === 'waiting' ? '' : btn(t.state === 'failed' ? 'Try again' : 'Install', 'setup-install', { id: t.id, ...(t.added ? { runs: t.runs } : {}) }, 'small') + (t.added ? btn('Remove', 'setup-remove', { id: t.id }, 'small quiet') : '');
     h += `<div class="row agent"><div class="l"><span class="ui-dot ${DOT[cls] || ''}"></span><div><div class="t">${esc(t.name)}</div><div class="d">${d}</div></div></div><div class="r">${r}</div></div>`;
   }
-  if (missing.length || S.toolsAll) h += `<div class="row"><div class="l"><input class="ui-field" id="setupAdd" style="width:100%" placeholder="Add a Homebrew package, like ffmpeg" spellcheck="false" autocomplete="off"></div><div class="r">${btn('Add', 'setup-add', {}, 'small')}</div></div>`;
+  if (!window.ui.server && (missing.length || S.toolsAll)) h += `<div class="row"><div class="l"><input class="ui-field" id="setupAdd" style="width:100%" placeholder="Add a Homebrew package, like ffmpeg" spellcheck="false" autocomplete="off"></div><div class="r">${btn('Add', 'setup-add', {}, 'small')}</div></div>`;
   h += '</div>';
   $('setup').innerHTML = h;
 }
@@ -327,7 +328,7 @@ function renderWorkspaces() {
     const cur = w.id === W.cur;
     const name = `<input class="ui-field wsname" data-ws-name="${esc(w.id)}" value="${esc(w.name)}" spellcheck="false" aria-label="Name of ${esc(w.name)}">`;
     const what = `${w.conns} connection${w.conns === 1 ? '' : 's'} · ${w.tasks} task${w.tasks === 1 ? '' : 's'}`;
-    let r = (cur ? '<span class="st">Current</span>' : btn('Switch', 'ws-switch', { id: w.id }, 'small quiet')) + btn('Show in Finder', 'ws-reveal', { id: w.id }, 'small quiet');
+    let r = (cur ? '<span class="st">Current</span>' : btn('Switch', 'ws-switch', { id: w.id }, 'small quiet')) + (window.ui.server ? '' : btn('Show in Finder', 'ws-reveal', { id: w.id }, 'small quiet'));
     if (W.list.length > 1) r += btn('Archive…', 'confirm', { key: 'ws:' + w.id }, 'small quiet');
     return row(name, what, r);
   }).join('') + '</div>';
@@ -571,7 +572,7 @@ function renderAbout(following) { // following: only its own row is drawn again,
   // For developers: the design system and the data folder.
   $('devmore').innerHTML = head('More') + '<div class="group">'
     + row('Design system', 'Colors, type and corners for every page and app.', btn('Open', 'look-open', {}, 'small quiet'))
-    + row('Data folder', `<span class="mono" title="${esc(A.data)}">${esc(tilde(A.data))}</span>`, btn('Show in Finder', 'reveal-data', {}, 'small quiet'))
+    + row('Data folder', `<span class="mono" title="${esc(A.data)}">${esc(tilde(A.data))}</span>`, window.ui.server ? '' : btn('Show in Finder', 'reveal-data', {}, 'small quiet'))
     + '</div>';
 }
 

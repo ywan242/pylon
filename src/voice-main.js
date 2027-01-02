@@ -278,7 +278,7 @@ const setVoicePhone = (v) => { voicePhone = v; };
 const phoneLine = (t) => `${t.id} · ${taskName(t)} (${(workspaces.get(wsOfTask(t)) || {}).name || ''}) · ${needsNow(t) ? 'needs the user' : t.status}\n    ${PH.lineOf(phoneTask(t.id))}`;
 const phoneOnes = () => conns.tasks.filter((t) => phoneMay(t.id));
 const phoneOne = (a) => (a.id || voiceTo ? phoneMay(String(a.id || voiceTo)) : phoneMay(voicePhone.talk()));
-const NOT_HERE = 'That can only be done on the Mac. From the phone: the conversations, what they say, and telling an agent something.';
+const NOT_HERE = `That can only be done on ${require('./where').server ? 'a computer' : 'the Mac'}. From the phone: the conversations, what they say, and telling an agent something.`;
 const PHONE_ACTS = {
   talk_to: (a) => voiceTalkTo(a.who),
   tasks_status: () => phoneOnes().filter((t) => t.kind === 'agent' || t.status === 'running' || t.status === 'needs' || (t.updated || 0) > Date.now() - 86400000)

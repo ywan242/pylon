@@ -9,7 +9,7 @@
 //   offline    no internet, or the service busy or down                    → tries again by itself
 //   crash      it stopped without an answer, for no reason it gave         → tried again once, then Start again
 
-const HERE = process.platform === 'linux' ? 'your server' : 'this Mac'; // where Pylon runs, as the user reads it
+const { HERE } = require('./where');
 const SIGNED_OUT = /not logged in|log ?in again|please (run )?\/?login|authenticat|unauthori[sz]ed|\b401\b|invalid (api )?key|oauth token|token (has )?expired|not signed in|isn[’']t signed in|sign in again/i;
 const MISSING = /isn[’']t installed|not installed|command not found|ENOENT/i;
 const LIMIT = /usage limit|limit reached|hit your (usage )?limit|rate[- ]limit|quota|out of credits|credit balance|too many requests|\b429\b|5-hour limit|weekly limit/i;

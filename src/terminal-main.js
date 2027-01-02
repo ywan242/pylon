@@ -407,7 +407,7 @@ async function atPrompt(tm) {
 // The Run button: runs it in the task's terminal, which opens beside the task. phone: from one, when
 // nobody may be at the Mac to have that page drawn, so it starts by itself. said: when the card's words were said (runFor).
 async function runInTaskTerm(task, cmd, said, phone) {
-  if (task.there) throw new Error('Someone else’s agent said that. Pylon doesn’t run it on your Mac.'); // (one click would do as they say, with all that's yours)
+  if (task.there) throw new Error(`Someone else’s agent said that. Pylon doesn’t run it on ${require('./where').YOURS}.`); // (one click would do as they say, with all that's yours)
   const tm = terms.get(localTermId(task.id));
   if (tm && tm.proc && (tm.pending || tm.running || tm.queue.length || tm.starting)) return { busy: true };
   if (tm && tm.proc && tm.ready) {

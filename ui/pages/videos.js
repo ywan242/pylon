@@ -12,7 +12,7 @@ function pic(d) {
 const card = (d) => `<div class="dcard" data-item="${esc(d.item)}" data-part="${esc(d.item)}" data-label="${esc(`Video “${d.title}”`)}" tabindex="0" role="button" aria-label="${esc(d.title)}"><div class="dthumb">${pic(d)}</div><div class="dfoot"><span class="nm">${esc(d.title)}</span><span class="s when">${esc([d.length ? VideoPlan.clock(d.length, true) : '', whenAt(d.at)].filter(Boolean).join(' · '))}</span></div></div>`;
 function render() {
   const n = D.list.length;
-  putList(pageBar({ title: 'Videos', count: n || '', comment: !!n, more: !!n }), n ? `<div class="icol"><div class="dgrid">${D.list.map(card).join('')}</div></div>` : emptyState(VID, 'No videos yet', 'Ask any agent for one, or to cut one you have.'));
+  putList(pageBar({ title: 'Videos', count: n || '', comment: !!n, more: !!n && !window.ui.server }), n ? `<div class="icol"><div class="dgrid">${D.list.map(card).join('')}</div></div>` : emptyState(VID, 'No videos yet', 'Ask any agent for one, or to cut one you have.'));
   if (CM) CM.get();
 }
 let turn = 0;

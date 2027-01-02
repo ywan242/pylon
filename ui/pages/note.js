@@ -162,7 +162,7 @@ function titled() {
 }
 $('scroll').addEventListener('scroll', titled, { passive: true });
 // … : what takes the note out of Pylon or looks after it. What's in it changes by typing or asking.
-const MORE = () => [{ id: 'share', label: 'Share…' }, { sep: true }, { id: 'x:pdf', label: 'Export as PDF' }, { id: 'x:docx', label: 'Export as Word' }, { id: 'x:md', label: 'Export as Markdown' }, { id: 'x:html', label: 'Export as web page' }, { id: 'x:copy', label: 'Copy as Markdown' }, { sep: true }, ...PIN.items(), { id: 'reveal', label: 'Show in Finder' }, { sep: true }, { id: 'delete', label: 'Delete note…', danger: true }];
+const MORE = () => [{ id: 'share', label: 'Share…' }, { sep: true }, { id: 'x:pdf', label: 'Export as PDF' }, { id: 'x:docx', label: 'Export as Word' }, { id: 'x:md', label: 'Export as Markdown' }, { id: 'x:html', label: 'Export as web page' }, { id: 'x:copy', label: 'Copy as Markdown' }, { sep: true }, ...PIN.items(), ...window.ui.finder({ id: 'reveal', label: 'Show in Finder' }), { sep: true }, { id: 'delete', label: 'Delete note…', danger: true }];
 Frame.on((id) => {
   if (id === 'comment') { if (C) C.toggle(); } else if (id === 'clip') FILES.pick(); else moreDo(id);
 });

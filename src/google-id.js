@@ -11,6 +11,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { app, shell, net } = require('electron');
 const KEEP = require('./keep');
+const { HERE } = require('./where');
 
 // The client in Google's console is of the kind iOS, which is Google's for Mac apps too, and has no secret. Its ID is in
 // package.json (googleClient), where scripts/make-app.sh reads it as well: the app's Info.plist has to name the scheme.
@@ -23,7 +24,7 @@ const FAULTS = {
   late: 'Nothing came back from Google. Try again.',
   browser: 'Your browser didn’t open. Try again.',
   offline: 'Pylon couldn’t reach Google. Check your internet connection and try again.',
-  unsaved: 'Pylon couldn’t save your name and address on this Mac. Is its disk full?',
+  unsaved: `Pylon couldn’t save your name and address on ${HERE}. Is its disk full?`,
   wrong: 'Google’s answer wasn’t right, so Pylon didn’t use it. Try again.',
 };
 

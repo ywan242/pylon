@@ -28,14 +28,15 @@
   // ---- Menu: ui.menu(anchorOrPoint, items). An item: { label, detail, icon (svg text), danger,
   // disabled, run } or 'sep' or { group: 'Title' }. A second click on the same anchor closes it.
   let open = null;
+  // (A line is between two parts: none first or last, nor two together, when what was there is left out.)
+  const trim = (l) => l.filter(Boolean).filter((x, i, a) => x !== 'sep' || (i && a[i - 1] !== 'sep')).filter((x, i, a) => x !== 'sep' || (i && i < a.length - 1));
   function closeMenu() { if (!open) return; const o = open; open = null; o.off(); o.node.remove(); if (o.anchor && o.anchor.setAttribute) o.anchor.setAttribute('aria-expanded', 'false'); }
   function menu(at, items, opt) {
     const same = open && open.anchor === at;
     closeMenu();
     if (same) return null;
     const m = el('div', 'ui-menu'); m.setAttribute('role', 'menu');
-    for (const it of items || []) {
-      if (!it) continue;
+    for (const it of trim(items || [])) {
       if (it === 'sep') { m.appendChild(el('hr')); continue; }
       if (it.group) { m.appendChild(el('div', 'ui-group', it.group)); continue; }
       const b = el('button', it.danger ? 'danger' : ''); b.setAttribute('role', 'menuitem'); b.type = 'button';
@@ -229,5 +230,8 @@
   const kinds = Object.fromEntries(Object.entries(KINDS).map(([k, d]) => [k, `<svg class="ui-k ui-k-${k}" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`]));
   const kind = (k) => kinds[k] || kinds.doc;
 
-  window.ui = { version: 1, kinds, kind, keeping, menu, closeMenu, popover, dialog, confirm, toast, place };
+  // On a server (src/where.js) there's no Finder: what only shows something there is left out. finder(an item) → [it], or [].
+  const server = !!window.ON_SERVER, finder = (it) => (server ? [] : [it]);
+
+  window.ui = { version: 1, kinds, kind, keeping, menu, closeMenu, popover, dialog, confirm, toast, place, server, finder };
 })();

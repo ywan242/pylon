@@ -78,7 +78,7 @@ function header() {
   $('pbBack').hidden = F.view === 'list' && !F.rel;
   // Nothing in it at all: nothing to look for, comment on or show.
   const none = top && !who && !!F.shelf && !F.q && !sh.list.length && !sh.folders.length;
-  for (const id of ['find', 'askform', 'comment', 'pbMore']) $(id).hidden = none;
+  for (const id of ['find', 'askform', 'comment', 'pbMore']) $(id).hidden = none || (id === 'pbMore' && !moreItems().length);
   $('pbMeta').textContent = F.rel && F.view === 'list' && d ? d.folders.reduce((n, f) => n + f.count, d.files.length) || '' : !top || !d ? '' : F.q ? `${(F.found || []).length + (who ? 0 : foundFolders().length)} found` : sh.list.length || '';
   // Which workspace: another one's files are a click away. An agent's are its own, wherever they are.
   const ws = $('ws'), cur = sh.wss.find((w) => w.id === sh.ws);
@@ -537,8 +537,8 @@ document.addEventListener('click', async (e) => {
 // The ⋯ menu: the folder you're in (or an agent's, with its working files), in Finder.
 function moreItems() {
   const who = F.of && F.shelf && F.shelf.of, inFolder = F.view === 'list' && F.rel;
-  if (who) return [{ id: 'reveal', label: 'Show its folder in Finder', run: () => call('agent-open', { id: F.of, what: 'files' }) }];
-  return [{ id: 'reveal', label: 'Show in Finder', run: () => revealFolder(inFolder ? F.rel : '') }, ...(inFolder ? ['sep', ...(PINME.items().length && folderItems(F.rel, false).length ? [...PINME.items(), 'sep'] : []), ...folderItems(F.rel, !!(F.data && F.data.pinned))] : [])];
+  if (who) return window.ui.finder({ id: 'reveal', label: 'Show its folder in Finder', run: () => call('agent-open', { id: F.of, what: 'files' }) });
+  return [...window.ui.finder({ id: 'reveal', label: 'Show in Finder', run: () => revealFolder(inFolder ? F.rel : '') }), ...(inFolder ? ['sep', ...(PINME.items().length && folderItems(F.rel, false).length ? [...PINME.items(), 'sep'] : []), ...folderItems(F.rel, !!(F.data && F.data.pinned))] : [])];
 }
 // What a folder can be told: whether Files sorts into it.
 function folderItems(rel, kept) {
@@ -593,10 +593,10 @@ document.addEventListener('contextmenu', async (e) => {
     if (!x) return;
     const pins = await pinItems({ key });
     window.ui.menu(at, [{ label: 'Open', run: () => (row.dataset.key ? openItem(key) : openSide(row.dataset.file, '', 0)) }, { label: 'Rename', run: () => renameItem(x) },
-      ...(['design', 'video', 'dashboard'].includes(x.kind) ? [] : [{ label: 'Show in Finder', run: () => call('shelf-reveal', { key }) }]), ...(pins.length ? ['sep', ...pins] : [])]);
+      ...(['design', 'video', 'dashboard'].includes(x.kind) ? [] : window.ui.finder({ label: 'Show in Finder', run: () => call('shelf-reveal', { key }) })), ...(pins.length ? ['sep', ...pins] : [])]);
   } else {
     const rel = row.dataset.folder, sorts = folderItems(rel, !!row.dataset.kept), pins = sorts.length ? await pinItems({ kind: 'folder', item: rel }) : [], more = [...pins, ...sorts];
-    window.ui.menu(at, [{ label: 'Open', run: () => go(rel) }, { label: 'Show in Finder', run: () => revealFolder(rel) },
+    window.ui.menu(at, [{ label: 'Open', run: () => go(rel) }, ...window.ui.finder({ label: 'Show in Finder', run: () => revealFolder(rel) }),
       ...(more.length ? ['sep', ...more] : [])]);
   }
 });

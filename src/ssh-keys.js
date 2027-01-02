@@ -71,7 +71,7 @@ function whyNot(text, host, hasKey) {
   const lines = String(text || '').replace(ANSI, '').split(/[\r\n]+/).map((l) => l.trim()).filter(Boolean);
   const e = lines.join('\n'), hit = (re) => lines.filter((l) => re.test(l)).pop() || '';
   const say = (l) => l.replace(/^ssh: /, '').slice(0, 200);
-  if (/Host key verification failed|HOST IDENTIFICATION HAS CHANGED/i.test(e)) return { result: 'changed', note: 'Not the same server as before', say: 'Its host key isn’t the one this Mac knows for that address.' };
+  if (/Host key verification failed|HOST IDENTIFICATION HAS CHANGED/i.test(e)) return { result: 'changed', note: 'Not the same server as before', say: `Its host key isn’t the one ${require('./where').HERE} knows for that address.` };
   const net = hit(/timed out|No route|Could not resolve|Connection refused|Network is unreachable|Host is down/i);
   if (net) return { result: 'unreachable', note: `Can’t reach ${host}${/timed out/i.test(net) ? ' (timed out)' : /refused/i.test(net) ? ' (connection refused)' : /resolve/i.test(net) ? ' (unknown host)' : ''}`, say: say(net) };
   const denied = hit(/Permission denied \(|Too many authentication failures/);

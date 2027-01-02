@@ -2191,8 +2191,8 @@ document.addEventListener('contextmenu', (e) => {
   e.preventDefault();
   // An agent's file, under its answer: pinned from here too.
   const at = { x: e.clientX, y: e.clientY }, name = b.dataset.file, id = T.id, reveal = { label: 'Show in Finder', run: () => call('task-file', { id, name, act: 'reveal' }).catch(() => {}) };
-  if ((T.task || {}).kind !== 'agent') { reveal.run(); return; }
-  pinItems({ kind: 'shown', item: `${id}/${name}` }).then((l) => window.ui.menu(at, [...l, reveal]));
+  if ((T.task || {}).kind !== 'agent') { if (!window.ui.server) reveal.run(); return; }
+  pinItems({ kind: 'shown', item: `${id}/${name}` }).then((l) => { const all = [...l, ...window.ui.finder(reveal)]; if (all.length) window.ui.menu(at, all); });
 });
 
 // They go on though nothing happens: "3 min ago" under the last message, "5 min" on a job handed over, "2 min ago" on a

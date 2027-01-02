@@ -16,6 +16,7 @@ const { menuRows } = require('./devices-menu');
 const { Phones } = require('./phone');
 const { newKeys } = require('./push');
 const { PhonePylons } = require('./phone-pylons');
+const { HERE, server } = require('./where');
 const qrcode = require('./qrcode'); // qrcode-generator by Kazuhiko Arase (MIT)
 
 const PHONE_MS = 10 * 60000; // how long a QR code works
@@ -93,7 +94,7 @@ class Devices extends EventEmitter {
   // For the window and Settings. of: the device whose screen asks (none: this Mac). also: who else uses this Pylon now.
   view(of) {
     const on = this.home.using().concat(this.phones.using()), also = on.filter((s) => s !== of).map((s) => s.name);
-    return { mac: this.name(), on: of ? of.name : '', also, awake: !!this.o.settings.get('keepAwake'),
+    return { mac: this.name(), on: of ? of.name : '', also, awake: server || !!this.o.settings.get('keepAwake'), // (a server never sleeps)
       // (When it ends, never the link itself: this goes to many places.)
       link: this.data.link ? { until: this.data.link.until } : null,
       back: this.data.devices.length && this.o.putBack ? this.o.putBack() : 0, // (on a server: when the backup was made that it was brought back from)
@@ -319,7 +320,7 @@ class Devices extends EventEmitter {
     this.save(); this.watch(); this.o.changed();
     return true;
   }
-  byeOf(h) { const l = this.stay(h); if (this.forget(h.id)) this.o.say(`${h.name} disconnected this Mac.${l.length ? ` ${l.join(', ')} ${l.length > 1 ? 'stay' : 'stays'} connected with it.` : ''}`); }
+  byeOf(h) { const l = this.stay(h); if (this.forget(h.id)) this.o.say(`${h.name} disconnected ${HERE}.${l.length ? ` ${l.join(', ')} ${l.length > 1 ? 'stay' : 'stays'} connected with it.` : ''}`); }
   // This Mac's phones that may be on that Pylon in the cloud: without this Mac they go on there.
   stay(h) { return h.phones ? this.data.devices.filter((d) => d.kind === 'phone').map((d) => d.name) : []; }
   // Pylon's window shows that Mac's. This one's goes on behind it: its own agents, its own devices.

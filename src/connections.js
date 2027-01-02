@@ -24,6 +24,7 @@ function hostPort(u) { try { return new URL(/^[a-z]+:\/\//i.test(u) ? u : 'https
 // Pylon's own apps: their names, a line for people (blurb; about is for agents), and icons (a rounded square, like a site's). An essential app is
 // always there (added at start, never removed, nothing to add).
 const appIcons = require('./app-icons');
+const { HERE } = require('./where');
 const APPS = {
   calendar: { essential: true, blurb: 'Events, deadlines and agent work on a schedule', cmd: 'calendar', about: 'Your calendar: dates, deadlines and events; its Agents calendar shows agents’ timer hooks (pyl hooks)', name: 'Calendar', icon: '' },
   files: { essential: true, blurb: 'Your documents: search, read and ask them', cmd: 'files', about: 'Your documents (PDFs, Word, slides, spreadsheets): search, read and ask them; files worth keeping go here', name: 'Files', icon: '' },
@@ -319,7 +320,7 @@ class Connections extends EventEmitter {
       if (!app) throw new Error('No such app.');
       const have = this.items.find((c) => c.kind === 'app' && c.app === spec.app);
       if (have) return have;
-      const c = { id: spec.app, name: app.name, kind, app: spec.app, created: Date.now(), icon: app.icon, iconSmall: app.iconSmall, state: 'ok', stateNote: 'On this Mac' };
+      const c = { id: spec.app, name: app.name, kind, app: spec.app, created: Date.now(), icon: app.icon, iconSmall: app.iconSmall, state: 'ok', stateNote: `On ${HERE}` };
       this.items.push(c);
       this.save();
       this.memo(c.id);

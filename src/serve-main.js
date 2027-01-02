@@ -14,6 +14,7 @@ const THEIRS = require('./theirs');
 const NP = require('./note-page');
 const { svg: appIconSvg } = require('./app-icons');
 const { picture } = require('./convert');
+const { uiJs } = require('./where');
 // Handed in (main.js, give):
 //   ground: wsNow sendPages wsFor ROOT PAGES
 //   main: workspaces apps conns visits
@@ -141,7 +142,7 @@ function internal(req) {
     if (u.hostname === 'shell') {
       const f = path.join(ROOT, 'ui', path.normalize(u.pathname));
       if ((!/^\/(system\/)?[a-z0-9-]+\.(html|js|css|svg|png|woff2)$/i.test(u.pathname) && u.pathname !== '/pages/steady.js') || !fs.existsSync(f)) return new Response('Not found', { status: 404 });
-      return new Response(fs.readFileSync(f), { headers: { 'content-type': { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', svg: 'image/svg+xml', png: 'image/png', woff2: 'font/woff2' }[path.extname(f).slice(1).toLowerCase()] } });
+      return new Response(u.pathname === '/system/ui.js' ? uiJs(fs.readFileSync(f)) : fs.readFileSync(f), { headers: { 'content-type': { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', svg: 'image/svg+xml', png: 'image/png', woff2: 'font/woff2' }[path.extname(f).slice(1).toLowerCase()] } });
     }
     // A PDF being drawn for a phone, by its own address (phoneView).
     if (u.hostname === 'file' && u.pathname.startsWith('/lent/')) {
@@ -188,7 +189,7 @@ function internal(req) {
     if (name === 'system.css') return new Response(designCss(), { headers: { 'content-type': 'text/css; charset=utf-8', 'cache-control': 'no-store' } });
     const ic = /^app-([a-z]+)\.svg$/.exec(name); // an app's small icon, in its page's bar
     if (ic) return new Response(appIconSvg(ic[1], true), { status: 200, headers: { 'content-type': 'image/svg+xml', 'cache-control': 'no-store' } });
-    if (name === 'ui.js') return net.fetch(pathToFileURL(path.join(ROOT, 'ui', 'system', 'ui.js')).toString());
+    if (name === 'ui.js') return new Response(uiJs(fs.readFileSync(path.join(ROOT, 'ui', 'system', 'ui.js'))), { headers: { 'content-type': 'text/javascript; charset=utf-8' } });
     if (!/^[a-z0-9][a-z0-9._-]*$/i.test(name)) return new Response('Not found', { status: 404 });
     const f = VENDOR[name] ? path.join(ROOT, 'node_modules', VENDOR[name]) : path.join(PAGES, name);
     if (!fs.existsSync(f)) return new Response('Not found', { status: 404 });

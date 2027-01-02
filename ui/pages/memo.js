@@ -40,7 +40,7 @@ async function load() {
     if (document.activeElement === box) box.setSelectionRange(to, to);
   }
   status(M.at ? 'Changed ' + ago(M.at) : '');
-  if (AGENT) Frame.set({ title: 'Memory', meta: $('st').textContent, actions: [{ id: 'reveal', icon: 'finder', title: 'Show in Finder' }] });
+  if (AGENT) Frame.set({ title: 'Memory', meta: $('st').textContent, actions: window.ui.finder({ id: 'reveal', icon: 'finder', title: 'Show in Finder' }) });
 }
 async function save() {
   clearTimeout(M.timer);
@@ -64,6 +64,7 @@ window.pylonLeave = save; // Pylon waits for it before this page closes
 document.addEventListener('keydown', (e) => { if (e.key === 's' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save(); } });
 const reveal = () => (AGENT ? call('agent-open', { id: AGENT, what: 'memory-reveal' }) : call('memo-reveal', ID));
 $('file').addEventListener('click', reveal);
+if (window.ui.server) $('file').remove();
 Frame.on((id) => { if (id === 'reveal') reveal(); });
 api.on('memo', (id) => { if (!AGENT && id === ID) load(); });
 api.on('notes', (d) => { if (AGENT && d && d.mem === AGENT) load(); });

@@ -10,6 +10,7 @@ const fs = require('fs');
 const http = require('http');
 const crypto = require('crypto');
 const KEEP = require('./keep');
+const { HERE } = require('./where');
 
 const CLIENT = 'pylon', SCOPE = 'openid email profile', BACK = '/signed-in', LINK = /^pylon:\/\/signed-in\/?(?:[?#]|$)/i;
 const SELLS = { identity: 'Identity', payment: 'Payment', cloud: 'Cloud' }, SELLER = /^\/seller(?:\/[\w-]+)*(?:\?[\x21\x22\x24-\x5b\x5d-\x7e]*)?$/; // (no “..”, no “%2f”, no “#”)
@@ -19,7 +20,7 @@ const FAULTS = {
   late: 'Nothing came back from the sign-in page. Try again.',
   browser: 'Your browser didn’t open. Try again.',
   offline: 'Pylon couldn’t reach its sign-in service. Check your internet connection and try again.',
-  unsaved: 'Pylon couldn’t save the sign-in on this Mac. Is its disk full?',
+  unsaved: `Pylon couldn’t save the sign-in on ${HERE}. Is its disk full?`,
   wrong: 'The sign-in service’s answer wasn’t right, so Pylon didn’t use it. Try again.',
   over: 'That took too long. Start again.',
   not_open: 'Pylon accounts aren’t open to everyone yet.',

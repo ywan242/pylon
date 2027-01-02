@@ -19,7 +19,7 @@ async function loadList() {
   P.list = d.list; P.dir = d.dir;
   const here = d.list.filter((x) => x.here), other = d.list.filter((x) => !x.here);
   const none = !d.list.length;
-  $('lbar').innerHTML = pageBar({ title: 'Sheets', count: d.list.length || '', comment: !none, more: !none });
+  $('lbar').innerHTML = pageBar({ title: 'Sheets', count: d.list.length || '', comment: !none, more: !none && !window.ui.server });
   const row = (x) => appRow({ attrs: `data-file="${esc(x.file)}" data-part="${esc(x.file)}" data-label="${esc(`Sheet “${x.name}”, ${x.file}`)}"`, name: x.name, badge: (x.ext !== 'xlsx' ? `<span class="ui-badge">${esc(x.ext.toUpperCase())}</span>` : '') + shareBadge(x.share), line: x.here ? x.about : whereOf(x.file, d.dir), end: esc(whenAt(x.at)) });
   $('body').innerHTML = none ? emptyState(KIND_ICON.sheet, 'No sheets yet', 'Ask any agent to make one.') : '<div class="icol">'
     + (here.length ? `<div class="irows">${here.map(row).join('')}</div>` : '') + (other.length ? `<div class="ihead">Opened lately</div><div class="irows">${other.map(row).join('')}</div>` : '') + '</div>';
@@ -69,7 +69,7 @@ document.addEventListener('click', async (e) => {
       ...SHEET_EXPORT.map((o) => ({ label: `Export as ${o.label}`, run: () => exportSheet(file, P.editor && P.editor.sheet, o.id) })),
       'sep',
       ...pins.map((p) => Object.assign(p, { icon: PINIT })),
-      { label: 'Show in Finder', icon: FINDER, run: () => call('sheet-reveal', { file }) },
+      ...ui.finder({ label: 'Show in Finder', icon: FINDER, run: () => call('sheet-reveal', { file }) }),
     ].filter(Boolean));
     return;
   }

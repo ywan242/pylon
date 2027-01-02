@@ -72,7 +72,7 @@ const pct = () => Math.round((S.exp || 0) * 100) + '%';
 const PIN = pinsOf(() => ({ kind: 'video', item: ITEM }), () => { if (S.v) bar(); });
 function menuItems() {
   const has = !!S.P;
-  return [{ id: 'versions', label: 'Earlier versions', disabled: !S.v.versions.length }, { sep: true }, { id: 'mp4', label: 'Export as MP4', disabled: !has || S.exp !== null }, { id: 'srt', label: 'Export the captions', detail: 'SRT', disabled: !has }, { sep: true }, ...PIN.items(), { id: 'reveal', label: 'Show in Finder' }];
+  return [{ id: 'versions', label: 'Earlier versions', disabled: !S.v.versions.length }, { sep: true }, { id: 'mp4', label: 'Export as MP4', disabled: !has || S.exp !== null }, { id: 'srt', label: 'Export the captions', detail: 'SRT', disabled: !has }, { sep: true }, ...PIN.items(), ...window.ui.finder({ id: 'reveal', label: 'Show in Finder' })];
 }
 function bar() {
   const v = S.v, old = S.shown && v.versions.find((x) => x.v === S.shown), len = S.v.P ? VideoPlan.clock(v.P.length, true) + (v.of ? `, from ${VideoPlan.clock(v.of, true)}` : '') : '';

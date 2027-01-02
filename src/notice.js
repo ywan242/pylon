@@ -154,7 +154,7 @@ function wants(t) {
     const g = t.guide, one = on(g.name) && plainly(g.say);
     return { want: 'hand', text: one ? cut(`On ${g.name}: ${one}`, TEXT) : on(g.name) ? `Your turn on ${on(g.name)}.` : 'Open it to see what for.' };
   }
-  if (r) return r.kind === 'password' ? { want: 'password', text: 'The command you ran asks for it, on your Mac.' } : { want: 'hand', text: 'The command you ran asks something. Open it to answer.' };
+  if (r) return r.kind === 'password' ? { want: 'password', text: `The command you ran asks for it, on ${require('./where').YOURS}.` } : { want: 'hand', text: 'The command you ran asks something. Open it to answer.' };
   if (t.waiting === 'manual' || t.waiting === 'sign-in') return { want: 'sign-in', text: t.site && on(t.site.name) ? `On ${on(t.site.name)}.` : 'Open it to see where.' };
   return { want: 'you', text: 'Open it to see what for.' };
 }

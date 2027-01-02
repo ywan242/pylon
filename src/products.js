@@ -239,7 +239,7 @@ class Products {
     const first = 41000 + (crypto.createHash('sha256').update(vid).digest().readUInt32BE(0) % 7000);
     const free = (n, host) => new Promise((ok) => { const s = net.createServer(); s.once('error', (e) => ok(e.code === 'EADDRNOTAVAIL' || e.code === 'EAFNOSUPPORT')); s.listen(n, host, () => s.close(() => ok(true))); });
     for (let n = first; n < first + 100; n++) if (![...this.live.values()].some((l) => l.port === n) && await free(n, '127.0.0.1') && await free(n, '::1')) return n;
-    throw new Error('No free port on this Mac.');
+    throw new Error(`No free port on ${require('./where').HERE}.`);
   }
   async start(id, v) {
     const root = this.root(this.P.get(id), v);

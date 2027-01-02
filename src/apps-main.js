@@ -707,7 +707,7 @@ function setupApps(M) {
         const cnote = !a.ok ? 'Has problems' : cat.waiting ? (cat.newer ? `v${cat.waiting} needs a newer Pylon` : `v${cat.waiting} is waiting for you`) : `v${cat.v}`;
         return { id: 'app:' + a.cmd, name: a.name, kind: 'app', userApp: true, fromCatalog: true, icon: cat.icon || ownIcon(a.cmd), state: a.ok && !cat.waiting ? 'ok' : 'needs', stateNote: cnote, about: a.about };
       }
-      const note = !a.ok ? 'Has problems' : sh && sh.waiting ? (sh.newer ? `v${sh.waiting} needs a newer Pylon` : `v${sh.waiting} is waiting for you`) : sh ? `${sh.from}’s${sh.v ? ' · v' + sh.v : ''}` : 'On this Mac';
+      const note = !a.ok ? 'Has problems' : sh && sh.waiting ? (sh.newer ? `v${sh.waiting} needs a newer Pylon` : `v${sh.waiting} is waiting for you`) : sh ? `${sh.from}’s${sh.v ? ' · v' + sh.v : ''}` : `On ${require('./where').HERE}`;
       return { id: 'app:' + a.cmd, name: sh ? `${a.name} · ${sh.from}’s` : a.name, kind: 'app', userApp: true, shared: !!sh, icon: ownIcon(a.cmd), state: a.ok && !(sh && sh.waiting) ? 'ok' : 'needs', stateNote: note, about: a.about };
     });
   }
