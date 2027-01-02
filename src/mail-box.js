@@ -34,7 +34,7 @@ function readOf(out) {
   if (/<(?:html|body|table|div|p|a|br)\b[^<>]*>/i.test(body)) {
     const html = body.replace(/<!--[\s\S]*?(?:-->|$)|<(style|script|title)\b[\s\S]*?(?:<\/\1\s*>|$)/gi, ' ');
     const words = (x) => signs(x.replace(/<img\b[^<>]*?\salt\s*=\s*["']([^"'<>]*)["'][^<>]*>/gi, ' $1 ').replace(/<br\b[^<>]*>|<\/(?:p|div|tr|td|h\d|li|table)\s*>/gi, '\n').replace(/<[^<>]+>/g, '')).replace(/[ \t\u00a0]+/g, ' ').replace(/ ?\n[\s]*/g, '\n').trim();
-    return { text: words(html).slice(0, 20000), links: [...html.matchAll(/<a\b[^<>]*?\shref\s*=\s*(?:"([^"<>]*)"|'([^'<>]*)')[^<>]*>((?:(?!<\/?a\b)[\s\S])*)/gi)].slice(0, 200).map((m) => ({ href: signs(m[1] || m[2] || '').trim(), text: words(m[3]).replace(/\s+/g, ' ').slice(0, 200) })) };
+    return { text: words(html).slice(0, 20000), links: [...html.matchAll(/<a\b[^<>]*?[\s"']href\s*=\s*(?:"([^"<>]*)"|'([^'<>]*)')[^<>]*>((?:(?!<\/?a\b)[\s\S])*)/gi)].slice(0, 200).map((m) => ({ href: signs(m[1] || m[2] || '').trim(), text: words(m[3]).replace(/\s+/g, ' ').slice(0, 200) })) };
   }
   // Plain: a link's words are those before it, on its line or the one above.
   const links = [], lines = body.split('\n');
