@@ -2,7 +2,6 @@
 // What a conversation shows, to look at on a phone (phone/app.js): a design an artboard at a time, a PDF a
 // page at a time, as pictures drawn here; a note and text set for reading; a sheet as it shows. View only.
 const fs = require('fs');
-const os = require('os');
 const crypto = require('crypto');
 const path = require('path');
 const { exportDesign } = require('./design-export');
@@ -10,6 +9,7 @@ const { Book, load } = require('./sheets');
 const KN = require('./kinds');
 const { esc } = require('../ui/pages/md.js');
 const NF = require('./note-files');
+const PLACE = require('./maker-place');
 
 const WIDE = 1800, DOTS = 16e6; // a picture's width, and all of it: a phone draws no larger one whole
 const ROWS = 400, COLS = 40, CELL = 300, TEXT = 300000, KEEP_PDF = 90000;
@@ -42,7 +42,7 @@ const drawn = new Map(); // the last few artboards: gone to and back again
 async function artboard(store, item, b, csp) {
   const key = `${store.dir}|${item}|${b.id}|${store.meta(item).at}`;
   if (drawn.has(key)) return drawn.get(key);
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pylon-phone-'));
+  const dir = PLACE.shut('phone-');
   try {
     const scale = Math.min(2, WIDE / b.w, b.h ? Math.sqrt(DOTS / (b.w * b.h)) : 2);
     const [f] = await exportDesign(store, item, { as: 'jpg', board: b.id, out: path.join(dir, 'a.jpg'), scale, csp });

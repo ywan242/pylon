@@ -392,7 +392,7 @@ async function start() {
   // kept where they were in the list.
   const built = conns.tasks.filter((t) => t.build && !t.under);
   if (built.length) { for (const t of built) Object.assign(t, { build: false, hidden: false }); conns.saveTasks(); }
-  require('./maker-place').setUp(app.getPath('userData')); // (on a server; before all who make something there, as it empties what was left)
+  require('./maker-place').setUp(app.getPath('userData')); // (before all who make something there, as it empties what was left)
   workspaces = new Workspaces(file('workspaces.json'), filesRoot);
   give({ workspaces });
   MEM.moveOld(app.getPath('userData'), workspaces.list().map((w) => memPath(w.id)));

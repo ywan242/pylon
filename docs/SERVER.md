@@ -34,6 +34,10 @@ gives it out on Linux, so its callers don't know the difference.
 - A file Pylon makes of another on its way (a note's picture made smaller, a PDF's pages to be looked at, a note for Word) is
   made in that folder too, as is an answer Codex gives Pylon, never in `/tmp`: the converter's output is written by Pylon's user, and would follow a link an
   agent put there. `scripts/check-converted.js` is an agent that tries.
+  What goes into an agent's own folder (a picture changed in place, a design's picture, a note for Word) is made there first and then
+  copied by Pylon itself (`src/saved.js`), which `guard.js` looks after. On a Mac too, what Pylon only passes on is there
+  (`PLACE.shut`): a file from another device, a phone's preview, another person's sheet, a sign-in's address, an
+  install for Terminal.
 
 ## The screen
 
